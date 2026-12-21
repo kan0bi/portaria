@@ -270,7 +270,7 @@ function entrarNaApp() {
     if (!$("#formEmail").destinatarios.value) $("#formEmail").destinatarios.value = estado.destinatariosPadrao;
   }).catch(() => {});
   const inicial = location.hash.replace("#", "");
-  mudarVista(["chaves", "email", "historico", "relatorios", "admin"].includes(inicial) && (inicial !== "admin" || ehAdmin()) ? inicial : "painel");
+  mudarVista(["chaves", "email", "historico", "relatorios", "admin"].includes(inicial) && (!["admin", "relatorios"].includes(inicial) || ehAdmin()) ? inicial : "painel");
 }
 
 function atualizarCartaoTurno() {
@@ -302,6 +302,7 @@ function atualizarRelogio() {
 /* =============================================================== navegação */
 const TITULOS = { painel: "Painel", chaves: "Chaves", email: "E-mail", historico: "Histórico", relatorios: "Relatórios e e-mail", admin: "Administração" };
 function mudarVista(nome) {
+  if (["admin", "relatorios"].includes(nome) && !ehAdmin()) nome = "painel";
   $$("#navegacao button").forEach(b => b.classList.toggle("ativo", b.dataset.vista === nome));
   $$(".vista").forEach(s => s.classList.toggle("ativa", s.id === `vista-${nome}`));
   $("#tituloVista").textContent = TITULOS[nome];
@@ -970,7 +971,6 @@ async function carregarEnvios() {
       <div class="envio"><div>
         <b>${esc(m.nome)}</b>
         ${m.ao_fechar_turno ? '<span class="etiqueta auto">Automático no fim do turno</span>' : ""}
-        ${m.disponivel_vigilantes ? '<span class="etiqueta">Vigilantes podem enviar</span>' : ""}
         ${m.ativo ? "" : '<span class="etiqueta off">Desativado</span>'}
         <div class="subtil">${descreverModelo(m)}</div></div>
         <button class="btn" data-editar-modelo='${esc(JSON.stringify(m))}'>Editar</button></div>`).join("")
@@ -1009,7 +1009,6 @@ function abrirFormModelo(m = null) {
         </div>
         <div><div class="campo">Quando</div>
           <label class="check"><input type="checkbox" name="ao_fechar_turno" ${marc(m && m.ao_fechar_turno)}> Enviar automaticamente no fim de cada turno</label>
-          <label class="check"><input type="checkbox" name="disponivel_vigilantes" ${marc(!m || m.disponivel_vigilantes)}> Vigilantes podem enviar manualmente</label>
           <label class="check"><input type="checkbox" name="ativo" ${marc(!m || m.ativo)}> Ativo</label>
         </div>
       </div>
@@ -1031,7 +1030,7 @@ function abrirFormModelo(m = null) {
       tipos: $$('input[name="tipo"]:checked', f).map(i => i.value), sala: f.sala.value.trim() || null,
       assunto: f.assunto.value.trim() || null, destinatarios: f.destinatarios.value.trim(),
       incluir_tabela: f.incluir_tabela.checked, anexo_csv: f.anexo_csv.checked, anexo_pdf: f.anexo_pdf.checked,
-      ao_fechar_turno: f.ao_fechar_turno.checked, disponivel_vigilantes: f.disponivel_vigilantes.checked, ativo: f.ativo.checked,
+      ao_fechar_turno: f.ao_fechar_turno.checked, disponivel_vigilantes: false, ativo: f.ativo.checked,
     };
     try {
       if (m) await api("PUT", `/api/modelos/${m.id}`, corpo); else await api("POST", "/api/modelos", corpo);
@@ -1280,6 +1279,75 @@ function dadosImap() {
   };
 }
 
+/* ========================================================= importação CSV */
+const MODELOS_CSV = {
+  viaturas: "Matrícula;Marca e modelo;Km;Estado;Notas\nAA-12-BB;Renault Clio;45210;Ativa;\nCC-34-DD;Peugeot Partner;88020;Ativa;Técnicos\n",
+  chaves: "Código;Sala;Descrição;Estado\nS01;Sala de reuniões 1;;Ativa\nARQ;Arquivo;gancho 14;Ativa\n",
+};
+
+function descarregarTexto(nome, texto) {
+  const blob = new Blob(["\ufeff" + texto], { type: "text/csv;charset=utf-8" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob); a.download = nome; document.body.appendChild(a); a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+
+async function exportarLista(tipo) {
+  const celula = v => { const t = v == null ? "" : String(v); return /[;"\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  try {
+    const lista = await api("GET", tipo === "viaturas" ? "/api/viaturas" : "/api/chaves");
+    const linhas = tipo === "viaturas"
+      ? [["Matrícula", "Marca e modelo", "Km", "Estado", "Notas"], ...lista.map(v => [v.matricula, v.modelo, v.km_atual, v.ativa ? "Ativa" : "Inativa", v.notas])]
+      : [["Código", "Sala", "Descrição", "Estado"], ...lista.map(c => [c.codigo, c.sala, c.descricao, c.ativa ? "Ativa" : "Inativa"])];
+    descarregarTexto(`${tipo === "viaturas" ? "frota" : "chaves"}_${isoData(new Date())}.csv`, linhas.map(l => l.map(celula).join(";")).join("\r\n") + "\r\n");
+  } catch (e) { toast(e.message, "erro"); }
+}
+
+async function lerFicheiroTexto(ficheiro) {
+  const bytes = await ficheiro.arrayBuffer();
+  try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
+  catch (e) { return new TextDecoder("windows-1252").decode(bytes); }  // CSV antigo do Excel
+}
+
+async function importarCSV(tipo, ficheiro) {
+  if (ficheiro.size > 2_500_000) { toast("O ficheiro é demasiado grande (máximo 2,5 MB).", "erro"); return; }
+  const conteudo = await lerFicheiroTexto(ficheiro);
+  const atualizar = $(`#atualizar-${tipo}`).checked;
+  let r;
+  try { r = await api("POST", `/api/importar/${tipo}`, { conteudo, atualizar, simular: true }); }
+  catch (e) { toast(e.message, "erro"); return; }
+  const nome = tipo === "viaturas" ? "viatura(s)" : "chave(s)";
+  const total = r.novas + r.atualizadas;
+  const exemplos = r.exemplos.map(x => tipo === "viaturas"
+    ? `<tr><td>${mat(x.matricula)}</td><td>${esc(x.modelo || "")}</td><td class="num">${x.km_atual ?? ""}</td><td>${x.ativa ? "Ativa" : "Inativa"}</td></tr>`
+    : `<tr><td>${chaveMini(x.codigo)}</td><td>${esc(x.sala || "")}</td><td>${esc(x.descricao || "")}</td><td>${x.ativa ? "Ativa" : "Inativa"}</td></tr>`).join("");
+  abrirModal(`Importar ${esc(ficheiro.name)}`, `
+    <div class="resumo-turno">
+      <div><span class="num">${r.novas}</span><small>${nome} novas</small></div>
+      <div><span class="num">${r.atualizadas}</span><small>a atualizar</small></div>
+      <div><span class="num" style="${r.erros.length ? "color:var(--perigo)" : ""}">${r.erros.length}</span><small>linhas com erro</small></div>
+    </div>
+    ${r.ignoradas ? `<p class="subtil">${r.ignoradas} já existem e não serão alteradas (a opção "Atualizar" está desligada).</p>` : ""}
+    ${r.com_cabecalho ? "" : `<p class="aviso">O ficheiro não tem cabeçalho. As colunas foram lidas pela ordem: ${tipo === "viaturas" ? "matrícula, modelo, km, estado, notas" : "código, sala, descrição, estado"}.</p>`}
+    ${r.erros.length ? `<details ${r.erros.length < 8 ? "open" : ""} style="margin:.8rem 0"><summary><b>Linhas que não serão importadas</b></summary>
+      <ul style="margin:.4rem 0; padding-left:1.2rem">${r.erros.slice(0, 50).map(e => `<li>Linha ${e.linha}: ${esc(e.erro)}</li>`).join("")}${r.erros.length > 50 ? `<li>… e mais ${r.erros.length - 50}</li>` : ""}</ul></details>` : ""}
+    ${exemplos ? `<p class="subtil" style="margin-bottom:.3rem">Primeiras linhas:</p><div class="tabela-wrap"><table class="dados"><tbody>${exemplos}</tbody></table></div>` : ""}
+    <div class="linha-acoes">
+      <button class="btn" data-cancelar>Cancelar</button>
+      <button class="btn primario grande" id="btnConfirmarImport" ${total ? "" : "disabled"}>Importar ${total} ${nome}</button>
+    </div>`);
+  $("#modalCorpo [data-cancelar]").onclick = fecharModal;
+  $("#btnConfirmarImport").onclick = async ev => {
+    ev.currentTarget.disabled = true;
+    try {
+      const f = await api("POST", `/api/importar/${tipo}`, { conteudo, atualizar, simular: false });
+      toast(`Importação concluída: ${f.novas} nova(s), ${f.atualizadas} atualizada(s).`, "ok");
+      fecharModal(); carregarSugestoes();
+      tipo === "viaturas" ? carregarViaturas() : carregarChavesAdmin();
+    } catch (e) { toast(e.message, "erro"); ev.currentTarget.disabled = false; }
+  };
+}
+
 /* ============================================================= atualização */
 function atualizarTudo() {
   carregarPainel();
@@ -1394,6 +1462,15 @@ function ligarEventos() {
     $$("#segAtivos button").forEach(x => x.classList.toggle("ativo", x === b));
     estado.filtroAtivos.tipo = b.dataset.tipo; renderAtivos();
   });
+
+  // Importação / exportação CSV
+  $$("[data-importar]").forEach(inp => inp.addEventListener("change", () => {
+    if (inp.files[0]) importarCSV(inp.dataset.importar, inp.files[0]);
+    inp.value = "";
+  }));
+  $$("[data-modelo-csv]").forEach(b => b.addEventListener("click", () =>
+    descarregarTexto(`modelo_${b.dataset.modeloCsv}.csv`, MODELOS_CSV[b.dataset.modeloCsv])));
+  $$("[data-exportar-csv]").forEach(b => b.addEventListener("click", () => exportarLista(b.dataset.exportarCsv)));
 
   // E-mail
   $("#farolEmail").onclick = () => { mudarVista("email"); };

@@ -172,8 +172,8 @@ Nos outros PCs, tablets ou telemóveis da rede abra **`http://IP-DO-SERVIDOR:808
 
 | Perfil | O que pode fazer |
 |---|---|
-| **Vigilante** | Iniciar e terminar o seu turno, registar entradas e saídas, consultar o histórico, imprimir, descarregar CSV/PDF e usar os envios por e-mail que a administração disponibilizar. |
-| **Administração** | Tudo o que o vigilante faz, e ainda: gerir contas, ver e terminar turnos, editar, reabrir e apagar registos, configurar o servidor de e-mail, definir **o que é enviado, para quem e quando**, fazer envios personalizados e gerir a frota. Pode trabalhar sem turno. |
+| **Vigilante** | Iniciar e terminar o seu turno, registar entradas e saídas, chaves, ler os e-mails recebidos, consultar o histórico, imprimir e descarregar CSV/PDF. Não vê o separador *Relatórios e e-mail*. |
+| **Administração** | Tudo o que o vigilante faz, e ainda: gerir contas, ver e terminar turnos, editar, reabrir e apagar registos, configurar o servidor de e-mail, definir e fazer **todos os envios por e-mail** (o que é enviado, para quem e quando), gerir a frota e as chaves (incluindo importar CSV). Pode trabalhar sem turno. |
 
 **Fluxo diário do vigilante**
 1. Inicia sessão com o **número de vigilante** e a palavra-passe.
@@ -196,9 +196,9 @@ Em **Administração › Envios por e-mail** cria "envios" reutilizáveis. Para 
 - **Tipos de registo, estado e sala** a incluir.
 - **Destinatários e assunto**.
 - **Formato**: tabela no corpo, anexo CSV e/ou anexo PDF.
-- **Quando é enviado**:
-  - *Automaticamente no fim de cada turno*, por exemplo o "Relatório de fim de turno" para a direção.
-  - *Vigilantes podem enviar manualmente*: aparece em *Relatórios e e-mail* com o botão "Enviar agora".
+- **Quando é enviado**: *automaticamente no fim de cada turno*, por exemplo o "Relatório de fim de turno" para a direção, ou manualmente pela administração em *Relatórios e e-mail*, com o botão "Enviar agora".
+
+Os vigilantes não configuram nem enviam e-mails. Os envios automáticos partem quando o vigilante termina o turno.
 
 Todos os envios, com sucesso ou falha, ficam registados em **Envios realizados**. A administração pode ainda fazer um **envio personalizado**, escolhendo os filtros na hora.
 
@@ -240,7 +240,15 @@ O separador **Chaves** mostra o **quadro de chaves**: cada chave aparece como um
 - Uma chave não pode ser entregue duas vezes sem ter sido devolvida.
 - O ícone 🧾 imprime um talão de entrega com espaço para assinatura.
 - As chaves entram no histórico, na régua do turno, nos relatórios A4/CSV/PDF e nos envios por e-mail, com o tipo "Chaves".
-- **Administração › Chaves:** adicionar chaves uma a uma, ou várias de uma vez (uma por linha, no formato `S01; Sala de reuniões 1`), corrigir a sala, desativar ou remover. As chaves usadas pela primeira vez entram no quadro automaticamente.
+- **Administração › Chaves:** adicionar chaves uma a uma, ou várias de uma vez (uma por linha, no formato `S01; Sala de reuniões 1`), **importar de um ficheiro CSV**, corrigir a sala, desativar ou remover. As chaves usadas pela primeira vez entram no quadro automaticamente.
+
+### Importar a frota e as chaves de ficheiros CSV
+Em *Administração › Frota* e *Administração › Chaves* há o bloco **Importar de um ficheiro CSV**:
+- **Colunas reconhecidas pelo nome** (sem distinguir maiúsculas nem acentos). Na frota: **Matrícula** (obrigatória), Marca e modelo, Km, Estado (Ativa/Inativa), Notas. Nas chaves: **Código** (obrigatório), Sala, Descrição, Estado.
+- **Formatos aceites:** CSV do Excel (separado por `;`, incluindo a codificação antiga do Windows), separado por vírgulas ou por tabulações. Sem cabeçalho, as colunas são lidas por essa ordem.
+- **Pré-visualização antes de gravar:** quantas são novas, quantas são atualizadas e as linhas com erro. Erros possíveis: sem matrícula ou código, km inválidos, repetidas no ficheiro.
+- **Atualizar as existentes:** altera só os campos que vêm preenchidos no ficheiro. Desligada, as existentes ficam como estão.
+- **Descarregar modelo** dá um ficheiro de exemplo. **Exportar** descarrega a lista atual, que pode ser editada no Excel e importada de novo.
 
 ### E-mail recebido (com aviso luminoso)
 O separador **E-mail** mostra a caixa de correio configurada em *Administração › Servidor de e-mail › Receção de e-mail (IMAP)*. A aplicação verifica-a a cada 60 segundos (configurável) e os e-mails ficam visíveis para **todos os utilizadores**.

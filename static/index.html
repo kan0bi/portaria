@@ -89,7 +89,7 @@
       <button data-vista="chaves"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M14 9l2 2"/></svg>Chaves</button>
       <button data-vista="email"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1.5 2.5h5L16 13h5"/></svg>E-mail<span class="nav-badge hidden" id="badgeEmail"></span></button>
       <button data-vista="historico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h12l4 4v12H4z M8 10h8 M8 14h8 M8 18h5"/></svg>Histórico</button>
-      <button data-vista="relatorios"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18v12H3z M3 6l9 7 9-7"/></svg>Relatórios e e-mail</button>
+      <button data-vista="relatorios" class="so-admin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18v12H3z M3 6l9 7 9-7"/></svg>Relatórios e e-mail</button>
       <button data-vista="admin" class="so-admin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Administração</button>
     </nav>
     <div class="cartao-turno">
@@ -240,7 +240,7 @@
         <div>
           <div class="bloco">
             <h2>Enviar por e-mail</h2>
-            <p class="subtil">Envios preparados pela administração. Os que dizem "seu turno" incluem os movimentos do turno atual.</p>
+            <p class="subtil">Envios configurados em Administração › Envios por e-mail. Os de período "turno" incluem os movimentos do seu turno, ou de hoje se não tiver turno iniciado.</p>
             <div class="lista-envios" id="listaModelosVigilante"></div>
           </div>
           <div class="bloco so-admin">
@@ -335,7 +335,7 @@
 
       <div class="sub-vista" id="sub-envios">
         <div class="barra-resultados" style="margin-top:0">
-          <span class="subtil">Defina o que é enviado, para quem e quando. Os envios automáticos partem quando um vigilante termina o turno.</span>
+          <span class="subtil">Defina o que é enviado, para quem e quando. Os automáticos partem quando um vigilante termina o turno; os outros envia-os em Relatórios e e-mail.</span>
           <button class="btn primario" id="btnNovoModelo">Novo envio</button>
         </div>
         <div class="bloco"><div class="lista-envios" id="listaModelosAdmin"></div></div>
@@ -414,7 +414,7 @@
             <thead><tr><th>Matrícula</th><th>Modelo</th><th>Km</th><th>Situação</th><th></th></tr></thead>
             <tbody id="corpoViaturas"></tbody>
           </table></div>
-          <div class="bloco">
+          <div><div class="bloco">
             <h2>Adicionar ou corrigir viatura</h2>
             <p class="subtil">As viaturas também entram na lista automaticamente na primeira saída.</p>
             <form id="formViatura" class="grelha-form" autocomplete="off">
@@ -425,6 +425,17 @@
               <div class="largo linha-acoes" style="margin-top:0"><button type="reset" class="btn">Limpar</button><button type="submit" class="btn primario">Guardar viatura</button></div>
             </form>
           </div>
+            <div class="bloco">
+              <h2>Importar de um ficheiro CSV</h2>
+              <p class="subtil">Colunas reconhecidas pelo nome: <b>Matrícula</b> (obrigatória), Marca e modelo, Km, Estado (Ativa/Inativa), Notas. Aceita CSV do Excel (separado por ponto e vírgula) ou por vírgulas. Antes de gravar, mostra o que vai ser importado.</p>
+              <div class="linha-acoes" style="justify-content:flex-start; margin-top:0">
+                <label class="btn primario" style="cursor:pointer">Escolher ficheiro CSV<input type="file" accept=".csv,.txt,text/csv" data-importar="viaturas" hidden></label>
+                <button type="button" class="btn" data-modelo-csv="viaturas">Descarregar modelo</button>
+                <button type="button" class="btn" data-exportar-csv="viaturas">Exportar a frota</button>
+              </div>
+              <label class="check"><input type="checkbox" id="atualizar-viaturas" checked> Atualizar as que já existem (só os campos preenchidos no ficheiro)</label>
+              <p class="mini" style="margin:.4rem 0 0">Exemplo: <code>Matrícula;Marca e modelo;Km;Estado</code></p>
+            </div></div>
         </div>
       </div>
       <div class="sub-vista" id="sub-chaves">
@@ -444,6 +455,17 @@
                 <label class="check"><input type="checkbox" name="ativa" checked> Ativa no quadro</label>
                 <div class="largo linha-acoes" style="margin-top:0"><button type="reset" class="btn">Limpar</button><button type="submit" class="btn primario">Guardar chave</button></div>
               </form>
+            </div>
+            <div class="bloco">
+              <h2>Importar de um ficheiro CSV</h2>
+              <p class="subtil">Colunas reconhecidas pelo nome: <b>Código</b> (obrigatório), Sala, Descrição, Estado (Ativa/Inativa). Aceita CSV do Excel (separado por ponto e vírgula) ou por vírgulas. Antes de gravar, mostra o que vai ser importado.</p>
+              <div class="linha-acoes" style="justify-content:flex-start; margin-top:0">
+                <label class="btn primario" style="cursor:pointer">Escolher ficheiro CSV<input type="file" accept=".csv,.txt,text/csv" data-importar="chaves" hidden></label>
+                <button type="button" class="btn" data-modelo-csv="chaves">Descarregar modelo</button>
+                <button type="button" class="btn" data-exportar-csv="chaves">Exportar o quadro</button>
+              </div>
+              <label class="check"><input type="checkbox" id="atualizar-chaves" checked> Atualizar as que já existem (só os campos preenchidos no ficheiro)</label>
+              <p class="mini" style="margin:.4rem 0 0">Exemplo: <code>Código;Sala;Descrição;Estado</code></p>
             </div>
             <div class="bloco">
               <h2>Adicionar várias chaves</h2>

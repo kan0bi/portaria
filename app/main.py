@@ -6,11 +6,12 @@ from typing import Optional
 from fastapi import Cookie, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 
 import asyncio
 import mimetypes
 
-from . import __version__, auth, config, correio, database as db
+from . import __version__, auth, config, correio, database as db, importacao
 from .auth import exigir_admin, exigir_turno, utilizador_atual, utilizador_ativo
 from .consultas import SELECT_REGISTO, descrever_filtros, linha_resumo, procurar
 from .email_service import ErroEmail, enviar, separar_destinatarios
@@ -612,6 +613,24 @@ def apagar_chave(codigo: str):
     return {"ok": True}
 
 
+# ------------------------------------------------------------ importação CSV
+
+class PedidoImportacao(BaseModel):
+    conteudo: str = Field(max_length=3_000_000)
+    atualizar: bool = True
+    simular: bool = True
+
+
+@app.post("/api/importar/{tipo}", dependencies=[Depends(exigir_admin)])
+def importar_csv(tipo: str, pedido: PedidoImportacao):
+    if tipo not in ("viaturas", "chaves"):
+        raise HTTPException(status_code=404, detail="Importação desconhecida.")
+    try:
+        return importacao.importar(tipo, pedido.conteudo, pedido.atualizar, pedido.simular)
+    except ValueError as erro:
+        raise HTTPException(status_code=422, detail=str(erro))
+
+
 # ----------------------------------------------------------------- exportação
 
 def _nome_ficheiro(extensao: str) -> str:
@@ -723,15 +742,10 @@ def _enviar_modelo(m: dict, turno: Optional[dict], quem: dict) -> dict:
                            bool(m["anexo_pdf"]), quem, f"Modelo: {m['nome']}")
 
 
-@app.get("/api/modelos")
-def listar_modelos(u: dict = Depends(utilizador_ativo)):
+@app.get("/api/modelos", dependencies=[Depends(exigir_admin)])
+def listar_modelos():
     with db.ligacao() as conn:
-        if u["perfil"] == "admin":
-            linhas = conn.execute("SELECT * FROM modelos_envio ORDER BY ativo DESC, nome").fetchall()
-        else:
-            linhas = conn.execute("SELECT id, nome, tipos, estado, periodo, sala, destinatarios, anexo_csv, anexo_pdf, "
-                                  "incluir_tabela FROM modelos_envio WHERE ativo = 1 AND disponivel_vigilantes = 1 "
-                                  "ORDER BY nome").fetchall()
+        linhas = conn.execute("SELECT * FROM modelos_envio ORDER BY ativo DESC, nome").fetchall()
     return [dict(r) for r in linhas]
 
 
@@ -775,10 +789,10 @@ def apagar_modelo(mid: int):
 
 
 @app.post("/api/modelos/{mid}/enviar")
-def enviar_modelo(mid: int, u: dict = Depends(utilizador_ativo)):
+def enviar_modelo(mid: int, u: dict = Depends(exigir_admin)):
     with db.ligacao() as conn:
         m = conn.execute("SELECT * FROM modelos_envio WHERE id = ? AND ativo = 1", (mid,)).fetchone()
-    if not m or (u["perfil"] != "admin" and not m["disponivel_vigilantes"]):
+    if not m:
         raise HTTPException(status_code=404, detail="Este envio não está disponível.")
     return _enviar_modelo(dict(m), u["turno"], u)
 
