@@ -107,30 +107,47 @@ fi
 echo
 
 # ----------------------------------------------------------------- modelo
-info "A procurar o modelo Debian mais recente…"
+# Debian 12 primeiro: é suportado por todas as versões do Proxmox 7 e 8.
+# Versões mais recentes do Debian só são usadas se o Proxmox as aceitar.
+DEBIAN="${DEBIAN:-12}"
+info "A procurar modelos Debian…"
 pveam update >/dev/null 2>&1 || aviso "Não foi possível atualizar a lista de modelos; a usar a lista local."
-MODELO="$(pveam available --section system 2>/dev/null | awk '{print $2}' | grep -E '^debian-1[2-9]-standard' | sort -V | tail -1)"
-[[ -n "$MODELO" ]] || MODELO="$(pveam list "$SUG_TPL_ARM" 2>/dev/null | awk -F'[/ ]' '/debian-1[2-9]-standard/ {print $2}' | sort -V | tail -1)"
-[[ -n "$MODELO" ]] || erro "Não encontrei nenhum modelo Debian 12 ou superior."
-if ! grep -q "$MODELO" <<<"$(pveam list "$SUG_TPL_ARM" 2>/dev/null)"; then
-  info "A descarregar ${MODELO}…"
-  pveam download "$SUG_TPL_ARM" "$MODELO" >/dev/null
-fi
-ok "Modelo: $MODELO"
+DISPONIVEIS="$(pveam available --section system 2>/dev/null | awk '{print $2}' | grep -E '^debian-1[2-9]-standard' | sort -V || true)"
+LOCAIS="$(pveam list "$SUG_TPL_ARM" 2>/dev/null | awk -F'[/ ]' '/debian-1[2-9]-standard/ {print $2}' | sort -V || true)"
+mapfile -t CANDIDATOS < <(
+  { grep -E "^debian-${DEBIAN}-standard" <<<"$DISPONIVEIS"$'\n'"$LOCAIS" | sort -uV | tail -1
+    grep -vE "^debian-${DEBIAN}-standard" <<<"$DISPONIVEIS" | sort -rV | awk -F- '!visto[$2]++'
+  } | grep -v '^$' || true)
+[[ ${#CANDIDATOS[@]} -gt 0 ]] || erro "Não encontrei nenhum modelo Debian 12 ou superior."
 
-# ------------------------------------------------------------- contentor
 REDE_CFG="name=eth0,bridge=${PONTE},ip=${REDE}"
 [[ "$REDE" != "dhcp" ]] && REDE_CFG+=",gw=${GATEWAY}"
 [[ -n "$VLAN" ]] && REDE_CFG+=",tag=${VLAN}"
 
-info "A criar o contentor ${CTID}…"
-pct create "$CTID" "${SUG_TPL_ARM}:vztmpl/${MODELO}" \
-  --hostname "$NOME_CT" --cores "$CPUS" --memory "$RAM" --swap 512 \
-  --rootfs "${ARMAZEM}:${DISCO}" --net0 "$REDE_CFG" \
-  --unprivileged 1 --features nesting=1 --onboot 1 --ostype debian \
-  --password "$SENHA_CT" --tags "gni;portaria" \
-  --description "Portaria & Receção — Grupo Nova Imagem. Atualizar: pct exec ${CTID} -- portaria-atualizar" >/dev/null
-ok "Contentor criado"
+CRIADO=""
+for MODELO in "${CANDIDATOS[@]}"; do
+  if ! grep -q "$MODELO" <<<"$LOCAIS"; then
+    info "A descarregar ${MODELO}…"
+    pveam download "$SUG_TPL_ARM" "$MODELO" >/dev/null || { aviso "Falhou o download de $MODELO"; continue; }
+  fi
+  info "A criar o contentor ${CTID} com ${MODELO}…"
+  if SAIDA="$(pct create "$CTID" "${SUG_TPL_ARM}:vztmpl/${MODELO}" \
+      --hostname "$NOME_CT" --cores "$CPUS" --memory "$RAM" --swap 512 \
+      --rootfs "${ARMAZEM}:${DISCO}" --net0 "$REDE_CFG" \
+      --unprivileged 1 --features nesting=1 --onboot 1 --ostype debian \
+      --password "$SENHA_CT" --tags "gni;portaria" \
+      --description "Portaria & Receção — Grupo Nova Imagem. Atualizar: pct exec ${CTID} -- portaria-atualizar" 2>&1)"; then
+    CRIADO="$MODELO"; break
+  fi
+  if grep -qi "unsupported" <<<"$SAIDA"; then
+    aviso "Este Proxmox não suporta ${MODELO%%_*}; a tentar outro modelo."
+    pct destroy "$CTID" >/dev/null 2>&1 || true
+    continue
+  fi
+  erro "Não foi possível criar o contentor: $SAIDA"
+done
+[[ -n "$CRIADO" ]] || erro "Nenhum modelo Debian disponível é suportado por esta versão do Proxmox (atualize o Proxmox ou instale o modelo Debian 12)."
+ok "Contentor criado com $CRIADO"
 
 pct start "$CTID"
 info "A aguardar pela rede do contentor…"
