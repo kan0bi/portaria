@@ -136,7 +136,7 @@ for MODELO in "${CANDIDATOS[@]}"; do
       --rootfs "${ARMAZEM}:${DISCO}" --net0 "$REDE_CFG" \
       --unprivileged 1 --features nesting=1 --onboot 1 --ostype debian \
       --password "$SENHA_CT" --tags "gni;portaria" \
-      --description "Portaria & Receção — Grupo Nova Imagem. Atualizar: pct exec ${CTID} -- portaria-atualizar" 2>&1)"; then
+      --description "Portaria & Receção — Grupo Nova Imagem. Atualizar: pct exec ${CTID} -- /usr/local/bin/portaria-atualizar" 2>&1)"; then
     CRIADO="$MODELO"; break
   fi
   if grep -qi "unsupported" <<<"$SAIDA"; then
@@ -266,6 +266,8 @@ ReadWritePaths=${DESTINO}
 WantedBy=multi-user.target
 UNIT
 
+# disponível também pelo nome curto, mesmo com o PATH reduzido do "pct exec"
+ln -sf /usr/local/bin/portaria-atualizar /usr/bin/portaria-atualizar 2>/dev/null || true
 systemctl daemon-reload
 systemctl enable --now portaria >/dev/null 2>&1
 systemctl restart portaria
@@ -305,8 +307,8 @@ ${VD}${NG}   ✔ Instalação concluída${RS}
    Root do contentor: ${SENHA_CT}   ${AM}(guarde esta palavra-passe)${RS}
 
    Comandos úteis no Proxmox:
-     pct exec ${CTID} -- portaria-atualizar           atualizar a partir do GitHub
-     pct push ${CTID} portaria.zip /tmp/portaria.zip && pct exec ${CTID} -- portaria-atualizar /tmp/portaria.zip
+     pct exec ${CTID} -- /usr/local/bin/portaria-atualizar           atualizar a partir do GitHub
+     pct push ${CTID} portaria.zip /tmp/portaria.zip && pct exec ${CTID} -- /usr/local/bin/portaria-atualizar /tmp/portaria.zip
                                                      atualizar a partir de um ZIP
      pct exec ${CTID} -- journalctl -u portaria -f   ver o registo do serviço
      pct exec ${CTID} -- nano /opt/portaria/.env     editar a configuração (depois: systemctl restart portaria)

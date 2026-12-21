@@ -85,8 +85,8 @@ cd /root && unzip -o -j portaria.zip portaria/instalar-proxmox.sh && ZIP=/root/p
 
 **Atualizar** (mantém a base de dados e o `.env`, e faz uma cópia dos dados antes):
 ```bash
-pct exec <ID> -- portaria-atualizar                                    # do GitHub
-pct push <ID> portaria.zip /tmp/portaria.zip && pct exec <ID> -- portaria-atualizar /tmp/portaria.zip   # de um ZIP
+pct exec <ID> -- /usr/local/bin/portaria-atualizar                                    # do GitHub
+pct push <ID> portaria.zip /tmp/portaria.zip && pct exec <ID> -- /usr/local/bin/portaria-atualizar /tmp/portaria.zip   # de um ZIP
 ```
 
 ## 2.1 Instalação em Windows (posto da receção ou servidor)
