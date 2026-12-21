@@ -184,3 +184,15 @@ class ChaveIn(BaseModel):
     @classmethod
     def limpar(cls, v):
         return _limpar(v)
+
+
+class ImapIn(BaseModel):
+    imap_ativo: bool = False
+    imap_host: Optional[str] = Field(default=None, max_length=200)
+    imap_port: Optional[int] = Field(default=993, ge=1, le=65535)
+    imap_seguranca: Literal["ssl", "starttls", "nenhuma"] = "ssl"
+    imap_user: Optional[str] = Field(default=None, max_length=200)
+    imap_password: Optional[str] = Field(default=None, max_length=500)
+    imap_pasta: Optional[str] = Field(default="INBOX", max_length=200)
+    imap_intervalo: int = Field(default=60, ge=30, le=3600)
+    imap_verificar_cert: bool = True

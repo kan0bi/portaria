@@ -7,12 +7,15 @@ from fastapi import Cookie, Depends, FastAPI, HTTPException, Query, Request, Res
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, auth, config, database as db
+import asyncio
+import mimetypes
+
+from . import __version__, auth, config, correio, database as db
 from .auth import exigir_admin, exigir_turno, utilizador_atual, utilizador_ativo
 from .consultas import SELECT_REGISTO, descrever_filtros, linha_resumo, procurar
 from .email_service import ErroEmail, enviar, separar_destinatarios
 from .relatorios import gerar_csv, gerar_html_email, gerar_pdf
-from .schemas import (TIPOS_LABEL, ChaveIn, Definicoes, Fecho, Filtros, Login, ModeloEnvioIn, MudarPassword,
+from .schemas import (TIPOS_LABEL, ChaveIn, Definicoes, ImapIn, Fecho, Filtros, Login, ModeloEnvioIn, MudarPassword,
                       NotasTurno, PedidoEmail, RegistoCriar, RegistoEditar, UtilizadorIn, ViaturaIn)
 
 STATIC_DIR = config.BASE_DIR / "static"
@@ -21,7 +24,9 @@ STATIC_DIR = config.BASE_DIR / "static"
 @asynccontextmanager
 async def ciclo_de_vida(app: FastAPI):
     db.inicializar()
+    tarefa = asyncio.create_task(correio.ciclo_verificacao())
     yield
+    tarefa.cancel()
 
 
 app = FastAPI(title="Portaria & Receção", version=__version__, lifespan=ciclo_de_vida)
@@ -842,6 +847,167 @@ def email_teste(destinatario: Optional[str] = None, u: dict = Depends(exigir_adm
         raise HTTPException(status_code=502, detail=str(erro))
     _registar_envio(u["id"], "Teste", destinos, 0, True)
     return {"ok": True, "enviados_para": destinos}
+
+
+# ---------------------------------------------------------- e-mail recebido
+
+def _email_resumo_sql(uid: int) -> str:
+    return ("SELECT e.id, e.de_nome, e.de_email, e.assunto, e.data_envio, e.recebido_em, e.n_anexos, e.arquivado, "
+            "substr(replace(replace(e.texto, char(10), ' '), char(13), ' '), 1, 160) AS previa, "
+            f"EXISTS(SELECT 1 FROM emails_lidos l WHERE l.email_id = e.id AND l.utilizador_id = {int(uid)}) AS lido, "
+            "(SELECT COUNT(*) FROM emails_lidos l WHERE l.email_id = e.id) AS n_leitores FROM emails e ")
+
+
+@app.get("/api/emails/estado")
+def estado_emails(u: dict = Depends(utilizador_ativo)):
+    """Consultado a cada poucos segundos por todos os postos: alimenta o aviso luminoso."""
+    c = correio.cfg_imap()
+    with db.ligacao() as conn:
+        nao_lidos = conn.execute(
+            "SELECT COUNT(*) FROM emails e WHERE e.arquivado = 0 AND NOT EXISTS "
+            "(SELECT 1 FROM emails_lidos l WHERE l.email_id = e.id AND l.utilizador_id = ?)", (u["id"],)).fetchone()[0]
+        ultimo = conn.execute(
+            "SELECT e.id, e.de_nome, e.de_email, e.assunto, e.recebido_em FROM emails e WHERE e.arquivado = 0 AND NOT EXISTS "
+            "(SELECT 1 FROM emails_lidos l WHERE l.email_id = e.id AND l.utilizador_id = ?) ORDER BY e.id DESC LIMIT 1",
+            (u["id"],)).fetchone()
+    return {"ativo": c["ativo"], "nao_lidos": nao_lidos, "ultimo": dict(ultimo) if ultimo else None,
+            "ultima_verificacao": correio.estado["ultima_verificacao"], "erro": correio.estado["erro"],
+            "intervalo": c["intervalo"], "endereco": c["user"]}
+
+
+@app.get("/api/emails")
+def listar_emails(arquivo: bool = False, q: Optional[str] = None, so_nao_lidos: bool = False,
+                  limite: int = Query(default=100, ge=1, le=500), u: dict = Depends(utilizador_ativo)):
+    clausulas, params = ["e.arquivado = ?"], [1 if arquivo else 0]
+    if q:
+        for palavra in db.normalizar_texto(q).split():
+            clausulas.append("(norm(e.assunto) LIKE ? OR norm(e.de_nome) LIKE ? OR norm(e.de_email) LIKE ? OR norm(e.texto) LIKE ?)")
+            params += [f"%{palavra}%"] * 4
+    if so_nao_lidos:
+        clausulas.append("NOT EXISTS (SELECT 1 FROM emails_lidos l WHERE l.email_id = e.id AND l.utilizador_id = ?)")
+        params.append(u["id"])
+    with db.ligacao() as conn:
+        linhas = conn.execute(_email_resumo_sql(u["id"]) + "WHERE " + " AND ".join(clausulas) +
+                              " ORDER BY e.data_envio DESC, e.id DESC LIMIT ?", params + [limite]).fetchall()
+    return [dict(r) for r in linhas]
+
+
+@app.get("/api/emails/{email_id}")
+def abrir_email(email_id: int, u: dict = Depends(utilizador_ativo)):
+    """Devolve o e-mail completo e marca-o como lido por este utilizador."""
+    with db.ligacao() as conn:
+        e = conn.execute("SELECT e.*, (SELECT nome FROM utilizadores WHERE id = e.arquivado_por) AS arquivado_por_nome "
+                         "FROM emails e WHERE e.id = ?", (email_id,)).fetchone()
+        if not e:
+            raise HTTPException(status_code=404, detail="E-mail não encontrado.")
+        conn.execute("INSERT OR IGNORE INTO emails_lidos (email_id, utilizador_id, lido_em) VALUES (?,?,?)",
+                     (email_id, u["id"], db.agora()))
+        leitores = conn.execute("SELECT u.nome, l.lido_em FROM emails_lidos l JOIN utilizadores u ON u.id = l.utilizador_id "
+                                "WHERE l.email_id = ? ORDER BY l.lido_em", (email_id,)).fetchall()
+        anexos = conn.execute("SELECT id, nome, tipo, tamanho, caminho IS NOT NULL AS disponivel FROM emails_anexos "
+                              "WHERE email_id = ?", (email_id,)).fetchall()
+    r = dict(e)
+    r["leitores"] = [dict(x) for x in leitores]
+    r["anexos"] = [dict(x) for x in anexos]
+    return r
+
+
+@app.post("/api/emails/{email_id}/arquivar")
+def arquivar_email(email_id: int, arquivar: bool = True, u: dict = Depends(utilizador_ativo)):
+    with db.ligacao() as conn:
+        cur = conn.execute("UPDATE emails SET arquivado = ?, arquivado_por = ?, arquivado_em = ? WHERE id = ?",
+                           (1 if arquivar else 0, u["id"] if arquivar else None, db.agora() if arquivar else None, email_id))
+        if not cur.rowcount:
+            raise HTTPException(status_code=404, detail="E-mail não encontrado.")
+    return {"ok": True}
+
+
+@app.post("/api/emails/marcar-lidos")
+def marcar_todos_lidos(u: dict = Depends(utilizador_ativo)):
+    with db.ligacao() as conn:
+        conn.execute("INSERT OR IGNORE INTO emails_lidos (email_id, utilizador_id, lido_em) "
+                     "SELECT id, ?, ? FROM emails WHERE arquivado = 0", (u["id"], db.agora()))
+    return {"ok": True}
+
+
+@app.delete("/api/emails/{email_id}", dependencies=[Depends(exigir_admin)])
+def apagar_email(email_id: int):
+    with db.ligacao() as conn:
+        caminhos = [r[0] for r in conn.execute("SELECT caminho FROM emails_anexos WHERE email_id = ? AND caminho IS NOT NULL", (email_id,))]
+        conn.execute("DELETE FROM emails WHERE id = ?", (email_id,))
+    for c in caminhos:
+        try:
+            correio.caminho_anexo(c).unlink(missing_ok=True)
+        except Exception:
+            pass
+    return {"ok": True}
+
+
+@app.get("/api/emails/anexos/{anexo_id}", dependencies=[Depends(utilizador_ativo)])
+def descarregar_anexo(anexo_id: int):
+    with db.ligacao() as conn:
+        a = conn.execute("SELECT * FROM emails_anexos WHERE id = ?", (anexo_id,)).fetchone()
+    if not a or not a["caminho"]:
+        raise HTTPException(status_code=404, detail="Anexo não disponível (demasiado grande ou removido).")
+    caminho = correio.caminho_anexo(a["caminho"])
+    if not caminho.exists():
+        raise HTTPException(status_code=404, detail="O ficheiro do anexo já não existe.")
+    tipo = a["tipo"] or mimetypes.guess_type(a["nome"])[0] or "application/octet-stream"
+    return FileResponse(caminho, media_type=tipo, filename=a["nome"])
+
+
+@app.post("/api/emails/verificar", dependencies=[Depends(utilizador_ativo)])
+async def verificar_emails():
+    if not correio.cfg_imap()["ativo"]:
+        raise HTTPException(status_code=409, detail="A receção de e-mail está desligada (Administração › Servidor de e-mail).")
+    r = await asyncio.to_thread(correio.verificar_agora)
+    if r.get("erro"):
+        raise HTTPException(status_code=502, detail=r["erro"])
+    return r
+
+
+@app.get("/api/imap", dependencies=[Depends(exigir_admin)])
+def ler_imap():
+    c = correio.cfg_imap()
+    return {"imap_ativo": c["ativo"], "imap_host": c["host"], "imap_port": c["port"], "imap_seguranca": c["seguranca"],
+            "imap_user": c["user"], "imap_password": MASCARA if c["password"] else "", "imap_pasta": c["pasta"],
+            "imap_intervalo": c["intervalo"], "imap_verificar_cert": c["verificar_cert"]}
+
+
+def _imap_para_bd(d: ImapIn) -> dict:
+    novos = d.model_dump()
+    if novos.get("imap_password") == MASCARA:
+        novos.pop("imap_password")
+    for k in ("imap_ativo", "imap_verificar_cert"):
+        novos[k] = "1" if novos[k] else "0"
+    return novos
+
+
+@app.put("/api/imap", dependencies=[Depends(exigir_admin)])
+def gravar_imap(d: ImapIn):
+    antigo = correio.cfg_imap()
+    novos = _imap_para_bd(d)
+    if (novos.get("imap_host") or "") != antigo["host"] or (novos.get("imap_user") or "") != antigo["user"] \
+            or (novos.get("imap_pasta") or "INBOX") != antigo["pasta"]:
+        novos.update(imap_uidvalidity="", imap_ultimo_uid="0")  # outra caixa: recomeça a contagem
+    db.guardar_definicoes(novos)
+    return {"ok": True}
+
+
+@app.post("/api/imap/testar", dependencies=[Depends(exigir_admin)])
+def testar_imap(d: ImapIn):
+    c = correio.cfg_imap()
+    novos = _imap_para_bd(d)
+    c.update(host=(novos.get("imap_host") or "").strip(), port=novos.get("imap_port") or 993,
+             seguranca=novos["imap_seguranca"], user=(novos.get("imap_user") or "").strip(),
+             pasta=novos.get("imap_pasta") or "INBOX", verificar_cert=novos["imap_verificar_cert"] == "1")
+    if "imap_password" in novos:
+        c["password"] = novos["imap_password"] or ""
+    try:
+        n = correio.testar(c)
+    except correio.ErroImap as erro:
+        raise HTTPException(status_code=502, detail=str(erro))
+    return {"ok": True, "mensagens": n}
 
 
 @app.exception_handler(Exception)

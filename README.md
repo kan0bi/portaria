@@ -242,6 +242,18 @@ O separador **Chaves** mostra o **quadro de chaves**: cada chave aparece como um
 - As chaves entram no histórico, na régua do turno, nos relatórios A4/CSV/PDF e nos envios por e-mail, com o tipo "Chaves".
 - **Administração › Chaves:** adicionar chaves uma a uma, ou várias de uma vez (uma por linha, no formato `S01; Sala de reuniões 1`), corrigir a sala, desativar ou remover. As chaves usadas pela primeira vez entram no quadro automaticamente.
 
+### E-mail recebido (com aviso luminoso)
+O separador **E-mail** mostra a caixa de correio configurada em *Administração › Servidor de e-mail › Receção de e-mail (IMAP)*. A aplicação verifica-a a cada 60 segundos (configurável) e os e-mails ficam visíveis para **todos os utilizadores**.
+- Quando há e-mails por ler, acende um **farol âmbar intermitente** no topo de todos os ecrãs e o separador E-mail mostra o número. O título do separador do browser também, ex.: `(2) Portaria`.
+- Quando chega um e-mail novo aparece um aviso com o remetente e o assunto, e toca um **som** (pode ser desligado em cada posto).
+- O aviso é **por utilizador**: fica aceso para cada vigilante até ele abrir o e-mail. Cada e-mail mostra quem já o leu e a que horas.
+- Os e-mails podem ser **arquivados** por qualquer utilizador. A administração pode apagá-los da aplicação.
+- Os anexos (até 15 MB cada) podem ser descarregados.
+- Por segurança, o conteúdo HTML é mostrado isolado, sem scripts e sem carregar imagens da internet.
+- A aplicação não marca os e-mails como lidos no servidor nem os apaga.
+- **Servidores compatíveis:** Gmail/Google Workspace (`imap.gmail.com`, 993, com palavra-passe de aplicação), servidores de alojamento (cPanel, Plesk, etc.) e servidores internos. O Microsoft 365 já não aceita IMAP com palavra-passe (exige OAuth2), por isso não é suportado nesta versão.
+- Na primeira ligação são importados os últimos 25 e-mails; depois, só os novos.
+
 ### Histórico
 Filtros combináveis: pesquisa global, nome, sala/departamento, matrícula (empresa ou pessoal), tipo, estado e intervalo de datas (atalhos Hoje / Ontem / 7 dias / Este mês). Os resultados podem ser impressos, exportados em CSV/PDF ou enviados por e-mail **com os mesmos filtros**.
 

@@ -263,12 +263,14 @@ function entrarNaApp() {
   atualizarCartaoTurno();
   carregarSugestoes();
   carregarPainel();
+  correio.contagem = null;
+  verificarCorreio();
   if (ehAdmin()) api("GET", "/api/definicoes").then(c => {
     estado.destinatariosPadrao = c.email_destinatarios || "";
     if (!$("#formEmail").destinatarios.value) $("#formEmail").destinatarios.value = estado.destinatariosPadrao;
   }).catch(() => {});
   const inicial = location.hash.replace("#", "");
-  mudarVista(["chaves", "historico", "relatorios", "admin"].includes(inicial) && (inicial !== "admin" || ehAdmin()) ? inicial : "painel");
+  mudarVista(["chaves", "email", "historico", "relatorios", "admin"].includes(inicial) && (inicial !== "admin" || ehAdmin()) ? inicial : "painel");
 }
 
 function atualizarCartaoTurno() {
@@ -298,13 +300,14 @@ function atualizarRelogio() {
 }
 
 /* =============================================================== navegação */
-const TITULOS = { painel: "Painel", chaves: "Chaves", historico: "Histórico", relatorios: "Relatórios e e-mail", admin: "Administração" };
+const TITULOS = { painel: "Painel", chaves: "Chaves", email: "E-mail", historico: "Histórico", relatorios: "Relatórios e e-mail", admin: "Administração" };
 function mudarVista(nome) {
   $$("#navegacao button").forEach(b => b.classList.toggle("ativo", b.dataset.vista === nome));
   $$(".vista").forEach(s => s.classList.toggle("ativa", s.id === `vista-${nome}`));
   $("#tituloVista").textContent = TITULOS[nome];
   if (nome === "historico") carregarHistorico();
   if (nome === "chaves") carregarChaves();
+  if (nome === "email") carregarEmails();
   if (nome === "relatorios") { carregarModelosVigilante(); atualizarPrevisualizacao(); }
   if (nome === "admin") mudarSubAdmin($("#subAdmin .ativo").dataset.sub);
   history.replaceState(null, "", `#${nome}`);
@@ -897,7 +900,7 @@ function filtrosExportacao() {
 function mudarSubAdmin(nome) {
   $$("#subAdmin button").forEach(b => b.classList.toggle("ativo", b.dataset.sub === nome));
   $$("#vista-admin .sub-vista").forEach(s => s.classList.toggle("ativa", s.id === `sub-${nome}`));
-  ({ utilizadores: carregarUtilizadores, turnos: carregarTurnos, envios: carregarEnvios, smtp: carregarDefinicoes, frota: carregarViaturas, chaves: carregarChavesAdmin })[nome]();
+  ({ utilizadores: carregarUtilizadores, turnos: carregarTurnos, envios: carregarEnvios, smtp: () => { carregarDefinicoes(); carregarImap(); }, frota: carregarViaturas, chaves: carregarChavesAdmin })[nome]();
 }
 
 async function carregarUtilizadores() {
@@ -1139,6 +1142,144 @@ async function carregarChavesAdmin() {
   } catch (e) { toast(e.message, "erro"); }
 }
 
+/* ================================================================= e-mail */
+const correio = { contagem: null, ultimoId: 0, arquivo: false, q: "", selecionado: null, lista: [] };
+
+function tocarAviso() {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    [[880, 0], [660, 0.22]].forEach(([freq, t]) => {
+      const osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.type = "sine"; osc.frequency.value = freq;
+      g.gain.setValueAtTime(0.0001, ctx.currentTime + t);
+      g.gain.exponentialRampToValueAtTime(0.25, ctx.currentTime + t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + t + 0.35);
+      osc.connect(g).connect(ctx.destination); osc.start(ctx.currentTime + t); osc.stop(ctx.currentTime + t + 0.4);
+    });
+  } catch (e) { /* sem som disponível */ }
+}
+
+async function verificarCorreio() {
+  if (!estado.eu || $("#app").classList.contains("hidden")) return;
+  let e;
+  try { e = await api("GET", "/api/emails/estado"); } catch (err) { return; }
+  const n = e.nao_lidos;
+  const badge = $("#badgeEmail"), farol = $("#farolEmail");
+  badge.textContent = n; badge.classList.toggle("hidden", !n);
+  farol.classList.toggle("hidden", !n);
+  $("#farolTexto").textContent = n === 1 ? "1 e-mail por ler" : `${n} e-mails por ler`;
+  document.title = `${n ? `(${n}) ` : ""}Portaria, ${estado.info.empresa}`;
+  const chegou = e.ultimo && correio.contagem !== null && e.ultimo.id > correio.ultimoId;
+  if (chegou) {
+    farol.classList.remove("novo"); void farol.offsetWidth; farol.classList.add("novo");
+    toast(`Chegou e-mail de ${e.ultimo.de_nome || e.ultimo.de_email}: ${e.ultimo.assunto}`, "ok");
+    if (localStorage.getItem("portaria_som") !== "0") tocarAviso();
+    if ($("#vista-email").classList.contains("ativa")) carregarEmails();
+  }
+  correio.contagem = n;
+  if (e.ultimo) correio.ultimoId = Math.max(correio.ultimoId, e.ultimo.id);
+  // estado da ligação, visível no separador
+  let txt;
+  if (!e.ativo) txt = ehAdmin() ? "A receção de e-mail está desligada. Ligue-a em Administração, Servidor de e-mail." : "A receção de e-mail ainda não foi configurada pela administração.";
+  else if (e.erro) txt = `<span class="erro">Sem ligação à caixa de correio: ${esc(e.erro)}</span>`;
+  else txt = `${esc(e.endereco)}, verificado ${e.ultima_verificacao ? `às ${esc(fmtHora(e.ultima_verificacao))}` : "em breve"}, a cada ${e.intervalo} s.`;
+  $("#estadoEmail").innerHTML = txt;
+}
+
+async function carregarEmails() {
+  try {
+    const lista = await api("GET", `/api/emails?${query({ arquivo: correio.arquivo ? "true" : "", q: correio.q })}`);
+    correio.lista = lista;
+    $("#tituloCaixa").firstChild.textContent = correio.arquivo ? "Arquivo" : "Caixa de entrada";
+    $("#contadorEmails").textContent = lista.length ? lista.length : "";
+    $("#listaEmails").innerHTML = lista.length ? lista.map(itemEmail).join("")
+      : `<div class="livro-vazio"><b>${correio.arquivo ? "Arquivo vazio" : "Sem e-mails"}</b>${correio.q ? "Nenhum e-mail corresponde à pesquisa." : correio.arquivo ? "Os e-mails arquivados aparecem aqui." : "Os e-mails novos aparecem aqui e acendem o aviso no topo."}</div>`;
+    if (correio.selecionado && !lista.some(m => m.id === correio.selecionado)) correio.selecionado = null;
+    if (!correio.selecionado) $("#leituraEmail").innerHTML = `<div class="livro-vazio"><b>Escolha um e-mail</b>O conteúdo aparece aqui.</div>`;
+  } catch (e) { if (e.status !== 401) toast(e.message, "erro"); }
+}
+
+function itemEmail(m) {
+  const quando = paraDate(m.data_envio || m.recebido_em);
+  const hora = quando ? (isoData(quando) === isoData(new Date()) ? hm(quando) : `${pad(quando.getDate())}/${pad(quando.getMonth() + 1)}`) : "";
+  return `<button class="item-email ${m.lido ? "" : "por-ler"} ${correio.selecionado === m.id ? "selecionado" : ""}" data-email="${m.id}">
+    <span class="ponto"></span>
+    <span class="de">${esc(m.de_nome || m.de_email)}</span>
+    <span class="hora">${m.n_anexos ? "📎 " : ""}${hora}</span>
+    <span class="assunto">${esc(m.assunto)}</span>
+    <span class="previa">${esc(m.previa || "")}</span>
+  </button>`;
+}
+
+const tamanho = b => (b < 1024 ? `${b} B` : b < 1048576 ? `${Math.round(b / 1024)} KB` : `${(b / 1048576).toFixed(1)} MB`);
+
+function htmlSeguro(conteudo) {
+  // Mostrado numa moldura isolada: sem scripts, sem formulários e sem carregar nada da internet.
+  const limpo = conteudo.replace(/<script[\s\S]*?<\/script>/gi, "").replace(/<meta[^>]*http-equiv[^>]*>/gi, "");
+  const csp = `<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:">`;
+  const base = `<base target="_blank"><style>body{font-family:Barlow,Segoe UI,Arial,sans-serif;font-size:15px;color:#1b2a30;margin:14px;overflow-wrap:anywhere}img{max-width:100%}img[src^="http"],img[src^="//"]{display:none}</style>`;
+  return csp + base + limpo;
+}
+
+async function abrirEmail(id) {
+  correio.selecionado = id;
+  $$(".item-email").forEach(b => b.classList.toggle("selecionado", Number(b.dataset.email) === id));
+  try {
+    const m = await api("GET", `/api/emails/${id}`);
+    const item = $(`.item-email[data-email="${id}"]`);
+    if (item) item.classList.remove("por-ler");
+    const lidos = m.leitores.map(l => `${esc(l.nome)} (${esc(fmtHora(l.lido_em))})`).join(", ");
+    $("#leituraEmail").innerHTML = `
+      <h2>${esc(m.assunto)}</h2>
+      <dl class="meta">
+        <dt>De</dt><dd><b>${esc(m.de_nome || "")}</b> ${m.de_email ? `&lt;${esc(m.de_email)}&gt;` : ""}</dd>
+        ${m.para ? `<dt>Para</dt><dd>${esc(m.para)}</dd>` : ""}
+        ${m.cc ? `<dt>Cc</dt><dd>${esc(m.cc)}</dd>` : ""}
+        <dt>Data</dt><dd class="num">${esc(fmtDH(m.data_envio || m.recebido_em))}</dd>
+      </dl>
+      <div class="lido-por">Lido por ${lidos || "—"}${m.arquivado ? `. Arquivado por ${esc(m.arquivado_por_nome || "—")} (${esc(fmtHora(m.arquivado_em))})` : ""}.</div>
+      <div class="linha-acoes" style="justify-content:flex-start; margin-top:0">
+        <button class="btn" data-arquivar="${m.id}" data-valor="${m.arquivado ? "0" : "1"}">${m.arquivado ? "Repor na entrada" : "Arquivar"}</button>
+        ${m.html && m.texto ? `<button class="btn" id="btnAlternarVista">Ver só texto</button>` : ""}
+        ${ehAdmin() ? `<button class="btn perigo" data-apagar-email="${m.id}">Apagar</button>` : ""}
+      </div>
+      ${m.anexos.length ? `<div class="anexos">${m.anexos.map(a => a.disponivel
+        ? `<a class="btn peq" href="/api/emails/anexos/${a.id}" download>📎 ${esc(a.nome)} <span class="mini">${tamanho(a.tamanho)}</span></a>`
+        : `<span class="btn peq" title="Anexo demasiado grande para guardar">📎 ${esc(a.nome)} (não guardado)</span>`).join("")}</div>` : ""}
+      <div id="corpoEmail"></div>`;
+    const mostrar = formatado => {
+      const alvo = $("#corpoEmail");
+      if (formatado && m.html) {
+        alvo.innerHTML = `<iframe sandbox="allow-popups allow-popups-to-escape-sandbox" title="Conteúdo do e-mail"></iframe>`;
+        $("iframe", alvo).srcdoc = htmlSeguro(m.html);
+      } else alvo.innerHTML = `<div class="corpo-texto">${esc(m.texto || "(sem texto)")}</div>`;
+      const b = $("#btnAlternarVista"); if (b) b.textContent = formatado ? "Ver só texto" : "Ver formatado";
+    };
+    let formatado = !!m.html;
+    mostrar(formatado);
+    const alternar = $("#btnAlternarVista");
+    if (alternar) alternar.onclick = () => { formatado = !formatado; mostrar(formatado); };
+    verificarCorreio();
+  } catch (e) { toast(e.message, "erro"); }
+}
+
+async function carregarImap() {
+  try {
+    const c = await api("GET", "/api/imap");
+    const f = $("#formImap");
+    for (const [k, v] of Object.entries(c)) { const el = f.elements[k]; if (!el) continue; if (el.type === "checkbox") el.checked = !!v; else el.value = v ?? ""; }
+  } catch (e) { toast(e.message, "erro"); }
+}
+function dadosImap() {
+  const f = $("#formImap");
+  return {
+    imap_ativo: f.imap_ativo.checked, imap_host: f.imap_host.value.trim() || null, imap_port: parseInt(f.imap_port.value || "993", 10),
+    imap_seguranca: f.imap_seguranca.value, imap_user: f.imap_user.value.trim() || null, imap_password: f.imap_password.value,
+    imap_pasta: f.imap_pasta.value.trim() || "INBOX", imap_intervalo: parseInt(f.imap_intervalo.value || "60", 10),
+    imap_verificar_cert: f.imap_verificar_cert.checked,
+  };
+}
+
 /* ============================================================= atualização */
 function atualizarTudo() {
   carregarPainel();
@@ -1189,7 +1330,7 @@ function ligarEventos() {
 
   // Ações delegadas
   document.addEventListener("click", async ev => {
-    const el = ev.target.closest("[data-novo],[data-fechar],[data-editar],[data-talao],[data-pag],[data-viatura-editar],[data-viatura-apagar],[data-editar-utilizador],[data-terminar-turno],[data-ver-turno],[data-editar-modelo],[data-enviar-modelo],[data-chave],[data-chave-editar],[data-chave-apagar]");
+    const el = ev.target.closest("[data-novo],[data-fechar],[data-editar],[data-talao],[data-pag],[data-viatura-editar],[data-viatura-apagar],[data-editar-utilizador],[data-terminar-turno],[data-ver-turno],[data-editar-modelo],[data-enviar-modelo],[data-chave],[data-chave-editar],[data-chave-apagar],[data-email],[data-arquivar],[data-apagar-email]");
     if (!el) return;
     const d = el.dataset;
     if (d.novo) abrirFormulario(d.novo);
@@ -1201,6 +1342,18 @@ function ligarEventos() {
     else if (d.editarModelo) abrirFormModelo(JSON.parse(d.editarModelo));
     else if (d.enviarModelo) enviarModelo(Number(d.enviarModelo), el);
     else if (d.chave) acaoChave(JSON.parse(d.chave));
+    else if (d.email) abrirEmail(Number(d.email));
+    else if (d.arquivar) {
+      try {
+        await api("POST", `/api/emails/${d.arquivar}/arquivar?arquivar=${d.valor === "1"}`);
+        toast(d.valor === "1" ? "E-mail arquivado." : "E-mail reposto na entrada.", "ok");
+        correio.selecionado = null; carregarEmails(); verificarCorreio();
+      } catch (e) { toast(e.message, "erro"); }
+    } else if (d.apagarEmail) {
+      if (!confirm("Apagar este e-mail da aplicação? Não é apagado da caixa de correio no servidor.")) return;
+      try { await api("DELETE", `/api/emails/${d.apagarEmail}`); correio.selecionado = null; carregarEmails(); verificarCorreio(); }
+      catch (e) { toast(e.message, "erro"); }
+    }
     else if (d.chaveEditar) {
       const c = JSON.parse(d.chaveEditar), f = $("#formChave");
       f.codigo.value = c.codigo; f.sala.value = c.sala || ""; f.descricao.value = c.descricao || ""; f.ativa.checked = !!c.ativa; f.sala.focus();
@@ -1240,6 +1393,39 @@ function ligarEventos() {
     const b = ev.target.closest("button"); if (!b) return;
     $$("#segAtivos button").forEach(x => x.classList.toggle("ativo", x === b));
     estado.filtroAtivos.tipo = b.dataset.tipo; renderAtivos();
+  });
+
+  // E-mail
+  $("#farolEmail").onclick = () => { mudarVista("email"); };
+  $("#segEmail").addEventListener("click", ev => {
+    const b = ev.target.closest("button"); if (!b) return;
+    $$("#segEmail button").forEach(x => x.classList.toggle("ativo", x === b));
+    correio.arquivo = b.dataset.arquivo === "1"; correio.selecionado = null; carregarEmails();
+  });
+  let tPesqEmail;
+  $("#pesquisaEmails").addEventListener("input", ev => { clearTimeout(tPesqEmail); tPesqEmail = setTimeout(() => { correio.q = ev.target.value.trim(); carregarEmails(); }, 300); });
+  $("#btnMarcarLidos").onclick = async () => {
+    try { await api("POST", "/api/emails/marcar-lidos"); carregarEmails(); verificarCorreio(); } catch (e) { toast(e.message, "erro"); }
+  };
+  $("#btnVerificarEmail").onclick = async ev => {
+    const b = ev.currentTarget; b.disabled = true; const t = b.textContent; b.textContent = "A verificar…";
+    try { const r = await api("POST", "/api/emails/verificar"); toast(r.novos ? `${r.novos} e-mail(s) novo(s).` : "Sem e-mails novos.", "ok"); await verificarCorreio(); carregarEmails(); }
+    catch (e) { toast(e.message, "erro"); }
+    b.disabled = false; b.textContent = t;
+  };
+  const som = $("#somAviso");
+  som.checked = localStorage.getItem("portaria_som") !== "0";
+  som.addEventListener("change", () => { localStorage.setItem("portaria_som", som.checked ? "1" : "0"); if (som.checked) tocarAviso(); });
+  $("#formImap").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    try { await api("PUT", "/api/imap", dadosImap()); toast("Receção de e-mail guardada.", "ok"); carregarImap(); setTimeout(verificarCorreio, 1500); }
+    catch (e) { toast(e.message, "erro"); }
+  });
+  $("#btnTesteImap").addEventListener("click", async ev => {
+    const b = ev.currentTarget; b.disabled = true;
+    try { const r = await api("POST", "/api/imap/testar", dadosImap()); toast(`Ligação bem-sucedida: ${r.mensagens} mensagem(ns) na pasta. Guarde para ativar.`, "ok"); }
+    catch (e) { toast(e.message, "erro"); }
+    b.disabled = false;
   });
 
   // Chaves
@@ -1350,4 +1536,5 @@ document.addEventListener("DOMContentLoaded", async () => {
   await rotear();
   setInterval(() => { if (!document.hidden && estado.eu && !$("#app").classList.contains("hidden")) carregarPainel(); }, 15000);
   setInterval(() => { if (estado.eu) carregarSugestoes(); }, 5 * 60000);
+  setInterval(verificarCorreio, 15000);
 });

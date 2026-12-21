@@ -109,6 +109,45 @@ CREATE TABLE IF NOT EXISTS modelos_envio (
     ativo                  INTEGER NOT NULL DEFAULT 1
 );
 
+-- E-mails recebidos (IMAP), visíveis para todos os utilizadores
+CREATE TABLE IF NOT EXISTS emails (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    uidvalidity    TEXT,
+    uid            INTEGER,
+    message_id     TEXT,
+    de_nome        TEXT,
+    de_email       TEXT,
+    para           TEXT,
+    cc             TEXT,
+    assunto        TEXT,
+    data_envio     TEXT,
+    recebido_em    TEXT NOT NULL,
+    texto          TEXT,
+    html           TEXT,
+    n_anexos       INTEGER NOT NULL DEFAULT 0,
+    arquivado      INTEGER NOT NULL DEFAULT 0,
+    arquivado_por  INTEGER REFERENCES utilizadores(id),
+    arquivado_em   TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_emails_msgid ON emails(message_id);
+CREATE INDEX IF NOT EXISTS idx_emails_receb ON emails(recebido_em);
+
+CREATE TABLE IF NOT EXISTS emails_anexos (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    email_id  INTEGER NOT NULL REFERENCES emails(id) ON DELETE CASCADE,
+    nome      TEXT NOT NULL,
+    tipo      TEXT,
+    tamanho   INTEGER,
+    caminho   TEXT
+);
+
+CREATE TABLE IF NOT EXISTS emails_lidos (
+    email_id       INTEGER NOT NULL REFERENCES emails(id) ON DELETE CASCADE,
+    utilizador_id  INTEGER NOT NULL REFERENCES utilizadores(id) ON DELETE CASCADE,
+    lido_em        TEXT NOT NULL,
+    PRIMARY KEY (email_id, utilizador_id)
+);
+
 CREATE TABLE IF NOT EXISTS envios_log (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     quando         TEXT NOT NULL,

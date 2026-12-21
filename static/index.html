@@ -87,6 +87,7 @@
     <nav id="navegacao" aria-label="Secções">
       <button data-vista="painel" class="ativo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg>Painel</button>
       <button data-vista="chaves"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M14 9l2 2"/></svg>Chaves</button>
+      <button data-vista="email"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1.5 2.5h5L16 13h5"/></svg>E-mail<span class="nav-badge hidden" id="badgeEmail"></span></button>
       <button data-vista="historico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h12l4 4v12H4z M8 10h8 M8 14h8 M8 18h5"/></svg>Histórico</button>
       <button data-vista="relatorios"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18v12H3z M3 6l9 7 9-7"/></svg>Relatórios e e-mail</button>
       <button data-vista="admin" class="so-admin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Administração</button>
@@ -102,6 +103,7 @@
   <main class="principal">
     <header class="cabecalho">
       <h1 id="tituloVista">Painel</h1>
+      <button class="farol hidden" id="farolEmail" title="Abrir os e-mails por ler"><span class="luz"></span><span id="farolTexto"></span></button>
       <div class="relogio"><span class="js-relogio">--:--:--</span><small class="js-data"></small></div>
     </header>
 
@@ -149,6 +151,28 @@
         <thead><tr><th>Chave</th><th>Sala</th><th>Entregue a</th><th>Entrega</th><th>Devolução</th><th>Duração</th><th>Vigilante</th></tr></thead>
         <tbody id="corpoMovChaves"></tbody>
       </table></div>
+    </section>
+
+    <!-- =========================================================== E-MAIL -->
+    <section class="vista" id="vista-email">
+      <div class="livro-cabecalho">
+        <h2 id="tituloCaixa">Caixa de entrada<span class="num" id="contadorEmails"></span></h2>
+        <div class="segmentos" id="segEmail">
+          <button class="ativo" data-arquivo="0">Entrada</button>
+          <button data-arquivo="1">Arquivo</button>
+        </div>
+        <label class="pesquisa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="search" id="pesquisaEmails" placeholder="Remetente, assunto ou texto" aria-label="Pesquisar e-mails">
+        </label>
+        <button class="btn" id="btnMarcarLidos">Marcar todos como lidos</button>
+        <button class="btn primario" id="btnVerificarEmail">Verificar agora</button>
+      </div>
+      <div class="estado-correio"><span id="estadoEmail" class="subtil"></span>
+        <label class="check"><input type="checkbox" id="somAviso"> Som de aviso quando chega e-mail</label></div>
+      <div class="correio">
+        <div class="correio-lista" id="listaEmails"></div>
+        <div class="correio-leitura" id="leituraEmail"></div>
+      </div>
     </section>
 
     <!-- ======================================================== HISTÓRICO -->
@@ -325,7 +349,8 @@
       </div>
 
       <div class="sub-vista" id="sub-smtp">
-        <div class="bloco" style="max-width:880px">
+        <div class="duas-colunas">
+        <div class="bloco">
           <h2>Servidor de e-mail (SMTP)</h2>
           <p class="subtil">Os valores guardados aqui substituem os do ficheiro .env. Deixe um campo vazio para usar o valor do .env.</p>
           <form id="formDefinicoes" autocomplete="off">
@@ -352,6 +377,34 @@
               <button type="submit" class="btn primario">Guardar</button>
             </div>
           </form>
+        </div>
+        <div class="bloco">
+          <h2>Receção de e-mail (IMAP)</h2>
+          <p class="subtil">Caixa de correio lida pelo separador E-mail. Os e-mails ficam visíveis para todos os utilizadores e não são marcados como lidos no servidor.</p>
+          <form id="formImap" autocomplete="off">
+            <label class="check" style="margin-bottom:.6rem"><input type="checkbox" name="imap_ativo"> Receber e-mails nesta aplicação</label>
+            <div class="grelha-form">
+              <label class="campo">Servidor IMAP <input type="text" name="imap_host" placeholder="imap.gmail.com"></label>
+              <label class="campo">Porta <input type="number" name="imap_port" min="1" max="65535" placeholder="993"></label>
+              <label class="campo">Segurança
+                <select name="imap_seguranca">
+                  <option value="ssl">SSL/TLS (porta 993)</option>
+                  <option value="starttls">STARTTLS (porta 143)</option>
+                  <option value="nenhuma">Nenhuma (porta 143, só rede interna)</option>
+                </select>
+              </label>
+              <label class="check" style="align-self:end"><input type="checkbox" name="imap_verificar_cert" checked> Verificar o certificado TLS</label>
+              <label class="campo">Utilizador (e-mail) <input type="text" name="imap_user" placeholder="portaria@empresa.pt"></label>
+              <label class="campo">Palavra-passe <input type="password" name="imap_password" autocomplete="new-password"></label>
+              <label class="campo">Pasta <input type="text" name="imap_pasta" placeholder="INBOX"></label>
+              <label class="campo">Verificar a cada (segundos) <input type="number" name="imap_intervalo" min="30" max="3600" placeholder="60"></label>
+            </div>
+            <div class="linha-acoes">
+              <button type="button" class="btn esq" id="btnTesteImap">Testar ligação</button>
+              <button type="submit" class="btn primario">Guardar</button>
+            </div>
+          </form>
+        </div>
         </div>
       </div>
 
