@@ -1,0 +1,18 @@
+# Serviço systemd (Linux). Copiar para /etc/systemd/system/portaria.service
+# Ajuste User e WorkingDirectory à sua instalação.
+[Unit]
+Description=Portaria & Rececao (registo de entradas e saidas)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=portaria
+WorkingDirectory=/opt/portaria
+ExecStart=/opt/portaria/.venv/bin/python run.py
+Restart=always
+RestartSec=5
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

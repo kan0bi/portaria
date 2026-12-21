@@ -1,0 +1,849 @@
+"""API e servidor web da aplicação de Portaria & Receção."""
+from contextlib import asynccontextmanager
+from datetime import date, datetime, timedelta
+from typing import Optional
+
+from fastapi import Cookie, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import __version__, auth, config, database as db
+from .auth import exigir_admin, exigir_turno, utilizador_atual, utilizador_ativo
+from .consultas import SELECT_REGISTO, descrever_filtros, linha_resumo, procurar
+from .email_service import ErroEmail, enviar, separar_destinatarios
+from .relatorios import gerar_csv, gerar_html_email, gerar_pdf
+from .schemas import (TIPOS_LABEL, ChaveIn, Definicoes, Fecho, Filtros, Login, ModeloEnvioIn, MudarPassword,
+                      NotasTurno, PedidoEmail, RegistoCriar, RegistoEditar, UtilizadorIn, ViaturaIn)
+
+STATIC_DIR = config.BASE_DIR / "static"
+
+
+@asynccontextmanager
+async def ciclo_de_vida(app: FastAPI):
+    db.inicializar()
+    yield
+
+
+app = FastAPI(title="Portaria & Receção", version=__version__, lifespan=ciclo_de_vida)
+app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+# ------------------------------------------------------------------ utilitários
+
+def filtros_da_query(
+    q: Optional[str] = None,
+    tipos: Optional[str] = Query(default=None, description="Lista separada por vírgulas"),
+    estado: str = "todos",
+    nome: Optional[str] = None,
+    sala: Optional[str] = None,
+    matricula: Optional[str] = None,
+    data_inicio: Optional[str] = None,
+    data_fim: Optional[str] = None,
+    turno_id: Optional[int] = None,
+    vigilante_id: Optional[int] = None,
+) -> Filtros:
+    lista = [t for t in (tipos or "").split(",") if t.strip()]
+    try:
+        return Filtros(q=q, tipos=lista, estado=estado, nome=nome, sala=sala, matricula=matricula,
+                       data_inicio=data_inicio, data_fim=data_fim, turno_id=turno_id, vigilante_id=vigilante_id)
+    except Exception as erro:
+        raise HTTPException(status_code=422, detail=f"Filtros inválidos: {erro}")
+
+
+def _ip(request: Request) -> str:
+    return request.client.host if request.client else ""
+
+
+def _converter_dh(valor: Optional[str]) -> Optional[str]:
+    if not valor:
+        return None
+    texto = valor.replace("T", " ").strip()
+    for formato in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M"):
+        try:
+            return datetime.strptime(texto, formato).strftime(db.FORMATO_DATA_HORA)
+        except ValueError:
+            continue
+    raise HTTPException(status_code=422, detail=f"Data/hora inválida: {valor}")
+
+
+def _obter(conn, registo_id: int) -> dict:
+    linha = conn.execute(f"SELECT {SELECT_REGISTO} FROM registos WHERE id = ?", (registo_id,)).fetchone()
+    if not linha:
+        raise HTTPException(status_code=404, detail="Registo não encontrado.")
+    return dict(linha)
+
+
+def _publico(u: dict) -> dict:
+    return {k: u[k] for k in ("id", "numero", "nome", "perfil", "mudar_password", "turno") if k in u}
+
+
+def _atualizar_viatura(conn, matricula: Optional[str], modelo: Optional[str], km: Optional[int]) -> None:
+    if not matricula:
+        return
+    conn.execute(
+        "INSERT INTO viaturas (matricula, modelo, km_atual) VALUES (?, ?, ?) "
+        "ON CONFLICT(matricula) DO UPDATE SET "
+        "  modelo = COALESCE(excluded.modelo, viaturas.modelo), "
+        "  km_atual = CASE WHEN excluded.km_atual IS NOT NULL "
+        "                   AND (viaturas.km_atual IS NULL OR excluded.km_atual >= viaturas.km_atual) "
+        "              THEN excluded.km_atual ELSE viaturas.km_atual END",
+        (matricula, modelo, km),
+    )
+
+
+def _validar_e_preparar(dados: dict, tipo: str, conn, ignorar_id: Optional[int] = None) -> dict:
+    """Regras por tipo + deteção de duplicados em curso."""
+    dados["matricula"] = db.normalizar_matricula(dados.get("matricula"))
+    dados["matricula_pessoal"] = db.normalizar_matricula(dados.get("matricula_pessoal"))
+    if dados.get("chave"):
+        dados["chave"] = dados["chave"].strip().upper()
+
+    obrigatorios = {
+        "funcionario": [("nome", "Nome completo")],
+        "viatura": [("matricula", "Matrícula"), ("nome", "Condutor")],
+        "visitante": [("nome", "Nome")],
+        "troca": [("nome", "Nome do técnico"), ("matricula_pessoal", "Matrícula da viatura pessoal"),
+                  ("matricula", "Matrícula da viatura da empresa")],
+        "chave": [("chave", "Chave"), ("nome", "Entregue a")],
+    }[tipo]
+    em_falta = [rotulo for campo, rotulo in obrigatorios if not dados.get(campo)]
+    if em_falta:
+        raise HTTPException(status_code=422, detail="Campos obrigatórios em falta: " + ", ".join(em_falta))
+
+    aplicaveis = {
+        "funcionario": {"nome", "departamento", "observacoes"},
+        "viatura": {"nome", "matricula", "modelo", "km_saida", "km_entrada", "destino", "observacoes"},
+        "visitante": {"nome", "categoria", "empresa", "documento", "pessoa_visitar", "departamento", "observacoes"},
+        "troca": {"nome", "matricula_pessoal", "lugar", "matricula", "modelo", "km_saida", "km_entrada", "observacoes"},
+        "chave": {"nome", "chave", "departamento", "empresa", "observacoes"},
+    }[tipo]
+    for campo in list(dados.keys()):
+        if campo in RegistoCriar.model_fields and campo != "tipo" and campo not in aplicaveis:
+            dados[campo] = None
+
+    if dados.get("km_saida") is not None and dados.get("km_entrada") is not None \
+            and dados["km_entrada"] < dados["km_saida"]:
+        raise HTTPException(status_code=422, detail="Os km de entrada não podem ser inferiores aos km de saída.")
+
+    excluir = "AND id <> ?" if ignorar_id else ""
+    extra = [ignorar_id] if ignorar_id else []
+
+    if tipo == "funcionario":
+        existe = conn.execute(
+            f"SELECT id FROM registos WHERE tipo='funcionario' AND hora_fim IS NULL "
+            f"AND norm(nome) = ? {excluir}", [db.normalizar_texto(dados['nome'])] + extra).fetchone()
+        if existe:
+            raise HTTPException(status_code=409, detail=f"{dados['nome']} já tem uma entrada em curso (registo n.º {existe['id']}).")
+
+    if tipo in ("viatura", "troca"):
+        existe = conn.execute(
+            f"SELECT id, nome FROM registos WHERE tipo IN ('viatura','troca') AND hora_fim IS NULL "
+            f"AND matricula = ? {excluir}", [dados["matricula"]] + extra).fetchone()
+        if existe:
+            raise HTTPException(status_code=409, detail=f"A viatura {dados['matricula']} já está fora com "
+                                                        f"{existe['nome']} (registo n.º {existe['id']}).")
+        viatura = conn.execute("SELECT ativa FROM viaturas WHERE matricula = ?", (dados["matricula"],)).fetchone()
+        if viatura and not viatura["ativa"]:
+            raise HTTPException(status_code=409, detail=f"A viatura {dados['matricula']} está marcada como inativa na frota.")
+
+    if tipo == "chave":
+        existe = conn.execute(
+            f"SELECT id, nome, hora_inicio FROM registos WHERE tipo='chave' AND hora_fim IS NULL "
+            f"AND chave = ? {excluir}", [dados["chave"]] + extra).fetchone()
+        if existe:
+            raise HTTPException(status_code=409, detail=f"A chave {dados['chave']} já está entregue a {existe['nome']} "
+                                                        f"(registo n.º {existe['id']}). Registe primeiro a devolução.")
+        chave = conn.execute("SELECT sala, ativa FROM chaves WHERE codigo = ?", (dados["chave"],)).fetchone()
+        if chave and not chave["ativa"]:
+            raise HTTPException(status_code=409, detail=f"A chave {dados['chave']} está desativada no quadro de chaves.")
+        if chave and not dados.get("departamento"):
+            dados["departamento"] = chave["sala"]
+
+    if tipo == "troca":
+        existe = conn.execute(
+            f"SELECT id FROM registos WHERE tipo='troca' AND hora_fim IS NULL "
+            f"AND matricula_pessoal = ? {excluir}", [dados["matricula_pessoal"]] + extra).fetchone()
+        if existe:
+            raise HTTPException(status_code=409, detail=f"A viatura pessoal {dados['matricula_pessoal']} já está "
+                                                        f"registada no parque (registo n.º {existe['id']}).")
+    return dados
+
+
+# ---------------------------------------------------------------------- páginas
+
+@app.get("/", include_in_schema=False)
+def pagina_inicial():
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+def favicon():
+    return Response(status_code=204)
+
+
+@app.get("/imprimir", include_in_schema=False)
+def pagina_impressao():
+    return FileResponse(STATIC_DIR / "imprimir.html")
+
+
+# ------------------------------------------------------------- sessão / contas
+
+@app.get("/api/info")
+def info():
+    cfg = db.obter_definicoes()
+    return {"empresa": cfg.get("empresa_nome") or config.EMPRESA_NOME, "versao": __version__,
+            "hora_servidor": db.agora()}
+
+
+@app.post("/api/login")
+def login(dados: Login, request: Request, response: Response):
+    ip = _ip(request)
+    auth.verificar_bloqueio(dados.numero, ip)
+    with db.ligacao() as conn:
+        u = conn.execute("SELECT * FROM utilizadores WHERE numero = ? COLLATE NOCASE", (dados.numero.strip(),)).fetchone()
+        if not u or not db.verificar_password(dados.password, u["password_hash"]):
+            auth.registar_falha(dados.numero, ip)
+            raise HTTPException(status_code=401, detail="Número ou palavra-passe incorretos.")
+        if not u["ativo"]:
+            raise HTTPException(status_code=403, detail="Esta conta está desativada. Contacte a administração.")
+        auth.limpar_falhas(dados.numero, ip)
+        conn.execute("UPDATE utilizadores SET ultimo_login = ? WHERE id = ?", (db.agora(), u["id"]))
+        auth.criar_sessao(conn, u["id"], ip, response)
+    return {"ok": True}
+
+
+@app.post("/api/logout")
+def logout(response: Response, portaria_sessao: Optional[str] = Cookie(default=None)):
+    auth.terminar_sessao(portaria_sessao, response)
+    return {"ok": True}
+
+
+@app.get("/api/eu")
+def eu(u: dict = Depends(utilizador_atual)):
+    return _publico(u)
+
+
+@app.put("/api/eu/password")
+def mudar_password(dados: MudarPassword, u: dict = Depends(utilizador_atual)):
+    if dados.atual == dados.nova:
+        raise HTTPException(status_code=422, detail="A nova palavra-passe tem de ser diferente da atual.")
+    with db.ligacao() as conn:
+        guardado = conn.execute("SELECT password_hash FROM utilizadores WHERE id = ?", (u["id"],)).fetchone()[0]
+        if not db.verificar_password(dados.atual, guardado):
+            raise HTTPException(status_code=401, detail="A palavra-passe atual está incorreta.")
+        conn.execute("UPDATE utilizadores SET password_hash = ?, mudar_password = 0 WHERE id = ?",
+                     (db.hash_password(dados.nova), u["id"]))
+        conn.execute("DELETE FROM sessoes WHERE utilizador_id = ? AND token <> ?", (u["id"], u["token"]))
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------- turnos
+
+def _resumo_turno(conn, turno: dict) -> dict:
+    fim = turno["fim"] or db.agora()
+    abertos = {t: 0 for t in TIPOS_LABEL}
+    for r in conn.execute("SELECT tipo, COUNT(*) c FROM registos WHERE turno_id = ? GROUP BY tipo", (turno["id"],)):
+        abertos[r["tipo"]] = r["c"]
+    fechados = conn.execute(
+        "SELECT COUNT(*) FROM registos WHERE fechado_por = ? AND hora_fim BETWEEN ? AND ?",
+        (turno["utilizador_id"], turno["inicio"], fim)).fetchone()[0]
+    em_curso = conn.execute("SELECT COUNT(*) FROM registos WHERE hora_fim IS NULL").fetchone()[0]
+    return {"abertos": abertos, "total_abertos": sum(abertos.values()), "fechados": fechados,
+            "em_curso_agora": em_curso}
+
+
+@app.get("/api/turnos/passagem")
+def passagem_de_turno(u: dict = Depends(utilizador_ativo)):
+    """Notas deixadas no fim do turno anterior e turnos ainda abertos por outros vigilantes."""
+    with db.ligacao() as conn:
+        anterior = conn.execute(
+            "SELECT t.*, u.nome AS vigilante FROM turnos t JOIN utilizadores u ON u.id = t.utilizador_id "
+            "WHERE t.fim IS NOT NULL ORDER BY t.fim DESC LIMIT 1").fetchone()
+        abertos = conn.execute(
+            "SELECT t.id, t.inicio, u.nome AS vigilante, u.numero FROM turnos t "
+            "JOIN utilizadores u ON u.id = t.utilizador_id WHERE t.fim IS NULL AND t.utilizador_id <> ?",
+            (u["id"],)).fetchall()
+        em_curso = conn.execute("SELECT COUNT(*) FROM registos WHERE hora_fim IS NULL").fetchone()[0]
+    return {"anterior": dict(anterior) if anterior else None, "abertos_outros": [dict(r) for r in abertos],
+            "em_curso": em_curso}
+
+
+@app.post("/api/turnos/iniciar")
+def iniciar_turno(dados: NotasTurno = NotasTurno(), u: dict = Depends(utilizador_ativo)):
+    if u["turno"]:
+        raise HTTPException(status_code=409, detail="Já tem um turno iniciado.")
+    with db.ligacao() as conn:
+        cur = conn.execute("INSERT INTO turnos (utilizador_id, inicio, notas_inicio) VALUES (?,?,?)",
+                           (u["id"], db.agora(), dados.notas))
+        return dict(conn.execute("SELECT * FROM turnos WHERE id = ?", (cur.lastrowid,)).fetchone())
+
+
+@app.get("/api/turnos/atual/resumo")
+def resumo_turno_atual(u: dict = Depends(utilizador_ativo)):
+    if not u["turno"]:
+        raise HTTPException(status_code=404, detail="Não tem nenhum turno iniciado.")
+    with db.ligacao() as conn:
+        modelos = conn.execute("SELECT id, nome, destinatarios FROM modelos_envio "
+                               "WHERE ativo = 1 AND ao_fechar_turno = 1 ORDER BY nome").fetchall()
+        return {"turno": u["turno"], "resumo": _resumo_turno(conn, u["turno"]),
+                "envios_automaticos": [dict(m) for m in modelos]}
+
+
+def _fechar_turno(turno_id: int, notas: Optional[str], quem: dict) -> dict:
+    with db.ligacao() as conn:
+        t = conn.execute("SELECT * FROM turnos WHERE id = ?", (turno_id,)).fetchone()
+        if not t:
+            raise HTTPException(status_code=404, detail="Turno não encontrado.")
+        if t["fim"]:
+            raise HTTPException(status_code=409, detail="Este turno já foi terminado.")
+        conn.execute("UPDATE turnos SET fim = ?, notas_fim = ?, fechado_por = ? WHERE id = ?",
+                     (db.agora(), notas, quem["id"], turno_id))
+        turno = dict(conn.execute("SELECT * FROM turnos WHERE id = ?", (turno_id,)).fetchone())
+        resumo = _resumo_turno(conn, turno)
+        modelos = [dict(m) for m in conn.execute(
+            "SELECT * FROM modelos_envio WHERE ativo = 1 AND ao_fechar_turno = 1").fetchall()]
+    envios = []
+    for m in modelos:
+        try:
+            r = _enviar_modelo(m, turno, quem)
+            envios.append({"modelo": m["nome"], "ok": True, "destinatarios": r["enviados_para"]})
+        except (ErroEmail, HTTPException) as erro:
+            envios.append({"modelo": m["nome"], "ok": False, "erro": getattr(erro, "detail", str(erro))})
+    return {"turno": turno, "resumo": resumo, "envios": envios}
+
+
+@app.post("/api/turnos/terminar")
+def terminar_turno(dados: NotasTurno = NotasTurno(), u: dict = Depends(utilizador_ativo)):
+    if not u["turno"]:
+        raise HTTPException(status_code=409, detail="Não tem nenhum turno iniciado.")
+    return _fechar_turno(u["turno"]["id"], dados.notas, u)
+
+
+@app.post("/api/turnos/{turno_id}/terminar")
+def terminar_turno_admin(turno_id: int, dados: NotasTurno = NotasTurno(), u: dict = Depends(exigir_admin)):
+    notas = dados.notas or f"Turno terminado pela administração ({u['nome']})."
+    return _fechar_turno(turno_id, notas, u)
+
+
+@app.get("/api/turnos")
+def listar_turnos(limite: int = Query(default=60, ge=1, le=500), u: dict = Depends(utilizador_ativo)):
+    restricao, params = ("WHERE t.utilizador_id = ?", [u["id"]]) if u["perfil"] != "admin" else ("", [])
+    with db.ligacao() as conn:
+        linhas = conn.execute(
+            "SELECT t.*, u.nome AS vigilante, u.numero, "
+            "(SELECT COUNT(*) FROM registos r WHERE r.turno_id = t.id) AS registos "
+            f"FROM turnos t JOIN utilizadores u ON u.id = t.utilizador_id {restricao} "
+            "ORDER BY t.inicio DESC LIMIT ?", params + [limite]).fetchall()
+    return [dict(r) for r in linhas]
+
+
+# -------------------------------------------------------------- utilizadores
+
+@app.get("/api/utilizadores", dependencies=[Depends(exigir_admin)])
+def listar_utilizadores():
+    with db.ligacao() as conn:
+        linhas = conn.execute(
+            "SELECT u.id, u.numero, u.nome, u.perfil, u.ativo, u.mudar_password, u.ultimo_login, u.criado_em, "
+            "(SELECT t.inicio FROM turnos t WHERE t.utilizador_id = u.id AND t.fim IS NULL LIMIT 1) AS turno_aberto "
+            "FROM utilizadores u ORDER BY u.ativo DESC, u.perfil, u.numero").fetchall()
+    return [dict(r) for r in linhas]
+
+
+@app.post("/api/utilizadores", status_code=201, dependencies=[Depends(exigir_admin)])
+def criar_utilizador(dados: UtilizadorIn):
+    if not dados.password or len(dados.password) < 6:
+        raise HTTPException(status_code=422, detail="Defina uma palavra-passe inicial com pelo menos 6 caracteres.")
+    with db.ligacao() as conn:
+        if conn.execute("SELECT 1 FROM utilizadores WHERE numero = ? COLLATE NOCASE", (dados.numero,)).fetchone():
+            raise HTTPException(status_code=409, detail=f"Já existe um utilizador com o número {dados.numero}.")
+        cur = conn.execute(
+            "INSERT INTO utilizadores (numero, nome, perfil, password_hash, mudar_password, ativo) VALUES (?,?,?,?,1,?)",
+            (dados.numero, dados.nome, dados.perfil, db.hash_password(dados.password), 1 if dados.ativo else 0))
+    return {"ok": True, "id": cur.lastrowid}
+
+
+def _admins_ativos(conn, excluir: int) -> int:
+    return conn.execute("SELECT COUNT(*) FROM utilizadores WHERE perfil='admin' AND ativo=1 AND id <> ?",
+                        (excluir,)).fetchone()[0]
+
+
+@app.put("/api/utilizadores/{uid}")
+def editar_utilizador(uid: int, dados: UtilizadorIn, admin: dict = Depends(exigir_admin)):
+    with db.ligacao() as conn:
+        atual = conn.execute("SELECT * FROM utilizadores WHERE id = ?", (uid,)).fetchone()
+        if not atual:
+            raise HTTPException(status_code=404, detail="Utilizador não encontrado.")
+        if conn.execute("SELECT 1 FROM utilizadores WHERE numero = ? COLLATE NOCASE AND id <> ?",
+                        (dados.numero, uid)).fetchone():
+            raise HTTPException(status_code=409, detail=f"Já existe um utilizador com o número {dados.numero}.")
+        perde_admin = atual["perfil"] == "admin" and (dados.perfil != "admin" or not dados.ativo)
+        if perde_admin and _admins_ativos(conn, uid) == 0:
+            raise HTTPException(status_code=409, detail="Tem de existir pelo menos uma conta de administração ativa.")
+        conn.execute("UPDATE utilizadores SET numero=?, nome=?, perfil=?, ativo=? WHERE id=?",
+                     (dados.numero, dados.nome, dados.perfil, 1 if dados.ativo else 0, uid))
+        if dados.password:
+            if len(dados.password) < 6:
+                raise HTTPException(status_code=422, detail="A palavra-passe deve ter pelo menos 6 caracteres.")
+            conn.execute("UPDATE utilizadores SET password_hash=?, mudar_password=? WHERE id=?",
+                         (db.hash_password(dados.password), 0 if uid == admin["id"] else 1, uid))
+        if not dados.ativo or dados.password:
+            conn.execute("DELETE FROM sessoes WHERE utilizador_id = ? AND token <> ?", (uid, admin["token"]))
+    return {"ok": True}
+
+
+# --------------------------------------------------------------------- painel
+
+@app.get("/api/painel")
+def painel(u: dict = Depends(utilizador_ativo)):
+    hoje = date.today().isoformat()
+    agora = db.agora()
+    # Janela da régua: desde o início do turno (ou últimas 8 h) até ao fim previsto (mín. 8 h).
+    if u["turno"]:
+        inicio_janela = u["turno"]["inicio"]
+    else:
+        inicio_janela = (datetime.now() - timedelta(hours=8)).strftime(db.FORMATO_DATA_HORA)
+    with db.ligacao() as conn:
+        ativos = [dict(r) for r in conn.execute(
+            f"SELECT {SELECT_REGISTO} FROM registos WHERE hora_fim IS NULL ORDER BY hora_inicio DESC").fetchall()]
+        entradas_hoje = conn.execute("SELECT COUNT(*) FROM registos WHERE date(hora_inicio) = ?", (hoje,)).fetchone()[0]
+        saidas_hoje = conn.execute("SELECT COUNT(*) FROM registos WHERE date(hora_fim) = ?", (hoje,)).fetchone()[0]
+        eventos = [dict(r) for r in conn.execute(
+            "SELECT id, tipo, nome, hora_inicio AS hora, 'abre' AS acao FROM registos WHERE hora_inicio >= ? "
+            "UNION ALL "
+            "SELECT id, tipo, nome, hora_fim AS hora, 'fecha' AS acao FROM registos WHERE hora_fim >= ? "
+            "ORDER BY hora", (inicio_janela, inicio_janela)).fetchall()]
+    contagem = {t: sum(1 for r in ativos if r["tipo"] == t) for t in TIPOS_LABEL}
+    return {
+        "contagem": contagem,
+        "hoje": {"aberturas": entradas_hoje, "fechos": saidas_hoje},
+        "ativos": ativos,
+        "regua": {"inicio": inicio_janela, "agora": agora, "eventos": eventos, "do_turno": bool(u["turno"])},
+        "hora_servidor": agora,
+    }
+
+
+# ------------------------------------------------------------------ registos
+
+@app.get("/api/registos", dependencies=[Depends(utilizador_ativo)])
+def listar(f: Filtros = Depends(filtros_da_query),
+           limite: int = Query(default=50, ge=1, le=1000), offset: int = Query(default=0, ge=0)):
+    with db.ligacao() as conn:
+        total, itens = procurar(conn, f, limite, offset)
+    return {"total": total, "itens": itens, "descricao": descrever_filtros(f)}
+
+
+@app.get("/api/registos/{registo_id}", dependencies=[Depends(utilizador_ativo)])
+def obter(registo_id: int):
+    with db.ligacao() as conn:
+        return _obter(conn, registo_id)
+
+
+@app.post("/api/registos", status_code=201)
+def criar(registo: RegistoCriar, u: dict = Depends(exigir_turno)):
+    dados = registo.model_dump()
+    tipo = dados.pop("tipo")
+    dados["km_entrada"] = None
+    with db.ligacao() as conn:
+        dados = _validar_e_preparar(dados, tipo, conn)
+        dados.update(hora_inicio=db.agora(), criado_por=u["id"],
+                     turno_id=u["turno"]["id"] if u["turno"] else None)
+        colunas = ["tipo"] + list(dados.keys())
+        cursor = conn.execute(
+            f"INSERT INTO registos ({','.join(colunas)}) VALUES ({','.join('?' * len(colunas))})",
+            [tipo] + list(dados.values()))
+        if tipo in ("viatura", "troca"):
+            _atualizar_viatura(conn, dados["matricula"], dados.get("modelo"), dados.get("km_saida"))
+        if tipo == "chave":  # chaves novas entram no quadro automaticamente
+            conn.execute("INSERT INTO chaves (codigo, sala) VALUES (?, ?) ON CONFLICT(codigo) DO UPDATE SET "
+                         "sala = COALESCE(chaves.sala, excluded.sala)", (dados["chave"], dados.get("departamento")))
+        return _obter(conn, cursor.lastrowid)
+
+
+@app.post("/api/registos/{registo_id}/fechar")
+def fechar(registo_id: int, fecho: Fecho = Fecho(), u: dict = Depends(exigir_turno)):
+    """Dá baixa (saída / regresso / retorno) com a hora atual."""
+    with db.ligacao() as conn:
+        r = _obter(conn, registo_id)
+        if r["hora_fim"]:
+            raise HTTPException(status_code=409, detail=f"Este registo já foi concluído em {r['hora_fim']}.")
+        km = fecho.km_entrada if r["tipo"] in ("viatura", "troca") else None
+        if km is not None and r["km_saida"] is not None and km < r["km_saida"]:
+            raise HTTPException(status_code=422, detail=f"Os km de entrada ({km}) são inferiores aos de saída ({r['km_saida']}).")
+        observacoes = r["observacoes"]
+        if fecho.observacoes:
+            observacoes = f"{observacoes} | {fecho.observacoes}" if observacoes else fecho.observacoes
+        conn.execute(
+            "UPDATE registos SET hora_fim = ?, km_entrada = COALESCE(?, km_entrada), observacoes = ?, "
+            "fechado_por = ?, atualizado_em = ? WHERE id = ?",
+            (db.agora(), km, observacoes, u["id"], db.agora(), registo_id))
+        if km is not None:
+            _atualizar_viatura(conn, r["matricula"], None, km)
+        return _obter(conn, registo_id)
+
+
+@app.put("/api/registos/{registo_id}", dependencies=[Depends(exigir_admin)])
+def editar(registo_id: int, alteracoes: RegistoEditar):
+    with db.ligacao() as conn:
+        atual = _obter(conn, registo_id)
+        dados = alteracoes.model_dump(exclude={"hora_inicio", "hora_fim", "reabrir"})
+        dados = _validar_e_preparar(dados, atual["tipo"], conn, ignorar_id=registo_id)
+        inicio = _converter_dh(alteracoes.hora_inicio) or atual["hora_inicio"]
+        fim = None if alteracoes.reabrir else (_converter_dh(alteracoes.hora_fim) or atual["hora_fim"])
+        if fim and fim < inicio:
+            raise HTTPException(status_code=422, detail="A hora de fim não pode ser anterior à hora de início.")
+        dados.update(hora_inicio=inicio, hora_fim=fim, atualizado_em=db.agora())
+        if alteracoes.reabrir:
+            dados["fechado_por"] = None
+        conn.execute(f"UPDATE registos SET {', '.join(f'{c} = ?' for c in dados)} WHERE id = ?",
+                     list(dados.values()) + [registo_id])
+        return _obter(conn, registo_id)
+
+
+@app.delete("/api/registos/{registo_id}", dependencies=[Depends(exigir_admin)])
+def apagar(registo_id: int):
+    with db.ligacao() as conn:
+        _obter(conn, registo_id)
+        conn.execute("DELETE FROM registos WHERE id = ?", (registo_id,))
+    return {"ok": True}
+
+
+@app.get("/api/sugestoes", dependencies=[Depends(utilizador_ativo)])
+def sugestoes():
+    campos = ["nome", "departamento", "empresa", "pessoa_visitar", "modelo", "matricula_pessoal", "destino"]
+    resultado = {}
+    with db.ligacao() as conn:
+        for campo in campos:
+            resultado[campo] = [r[0] for r in conn.execute(
+                f"SELECT {campo}, COUNT(*) c FROM registos WHERE {campo} IS NOT NULL AND {campo} <> '' "
+                f"GROUP BY {campo} ORDER BY c DESC LIMIT 400").fetchall()]
+        resultado["matricula"] = [r[0] for r in conn.execute(
+            "SELECT matricula FROM viaturas WHERE ativa = 1 ORDER BY matricula").fetchall()]
+        resultado["chave"] = [r[0] for r in conn.execute(
+            "SELECT codigo FROM chaves WHERE ativa = 1 ORDER BY codigo").fetchall()]
+    return resultado
+
+
+# ---------------------------------------------------------------------- frota
+
+@app.get("/api/viaturas", dependencies=[Depends(utilizador_ativo)])
+def listar_viaturas():
+    with db.ligacao() as conn:
+        linhas = conn.execute(
+            "SELECT v.*, (SELECT r.nome FROM registos r WHERE r.matricula = v.matricula "
+            " AND r.tipo IN ('viatura','troca') AND r.hora_fim IS NULL LIMIT 1) AS fora_com "
+            "FROM viaturas v ORDER BY v.ativa DESC, v.matricula").fetchall()
+    return [dict(r) for r in linhas]
+
+
+@app.get("/api/viaturas/{matricula}", dependencies=[Depends(utilizador_ativo)])
+def obter_viatura(matricula: str):
+    with db.ligacao() as conn:
+        linha = conn.execute("SELECT * FROM viaturas WHERE matricula = ?",
+                             (db.normalizar_matricula(matricula),)).fetchone()
+    if not linha:
+        raise HTTPException(status_code=404, detail="Viatura não registada na frota.")
+    return dict(linha)
+
+
+@app.put("/api/viaturas", dependencies=[Depends(exigir_admin)])
+def guardar_viatura(v: ViaturaIn):
+    matricula = db.normalizar_matricula(v.matricula)
+    with db.ligacao() as conn:
+        conn.execute(
+            "INSERT INTO viaturas (matricula, modelo, km_atual, ativa, notas) VALUES (?,?,?,?,?) "
+            "ON CONFLICT(matricula) DO UPDATE SET modelo=excluded.modelo, km_atual=excluded.km_atual, "
+            "ativa=excluded.ativa, notas=excluded.notas",
+            (matricula, v.modelo, v.km_atual, 1 if v.ativa else 0, v.notas))
+    return {"ok": True, "matricula": matricula}
+
+
+@app.delete("/api/viaturas/{matricula}", dependencies=[Depends(exigir_admin)])
+def apagar_viatura(matricula: str):
+    with db.ligacao() as conn:
+        conn.execute("DELETE FROM viaturas WHERE matricula = ?", (db.normalizar_matricula(matricula),))
+    return {"ok": True}
+
+
+# --------------------------------------------------------------------- chaves
+
+@app.get("/api/chaves", dependencies=[Depends(utilizador_ativo)])
+def quadro_de_chaves():
+    """Todas as chaves do quadro, com quem as tem neste momento."""
+    with db.ligacao() as conn:
+        linhas = conn.execute(
+            "SELECT c.*, r.id AS registo_id, r.nome AS entregue_a, r.empresa AS entidade, r.hora_inicio AS desde, "
+            "(SELECT u.nome FROM utilizadores u WHERE u.id = r.criado_por) AS entregue_por "
+            "FROM chaves c LEFT JOIN registos r ON r.tipo = 'chave' AND r.hora_fim IS NULL AND r.chave = c.codigo "
+            "ORDER BY c.ativa DESC, c.sala COLLATE NOCASE, c.codigo").fetchall()
+    return [dict(r) for r in linhas]
+
+
+@app.get("/api/chaves/{codigo}", dependencies=[Depends(utilizador_ativo)])
+def obter_chave(codigo: str):
+    with db.ligacao() as conn:
+        linha = conn.execute("SELECT * FROM chaves WHERE codigo = ?", (codigo.strip().upper(),)).fetchone()
+    if not linha:
+        raise HTTPException(status_code=404, detail="Chave não registada no quadro.")
+    return dict(linha)
+
+
+@app.put("/api/chaves", dependencies=[Depends(exigir_admin)])
+def guardar_chave(c: ChaveIn):
+    codigo = c.codigo.strip().upper()
+    with db.ligacao() as conn:
+        conn.execute("INSERT INTO chaves (codigo, sala, descricao, ativa) VALUES (?,?,?,?) "
+                     "ON CONFLICT(codigo) DO UPDATE SET sala=excluded.sala, descricao=excluded.descricao, "
+                     "ativa=excluded.ativa", (codigo, c.sala, c.descricao, 1 if c.ativa else 0))
+    return {"ok": True, "codigo": codigo}
+
+
+@app.delete("/api/chaves/{codigo}", dependencies=[Depends(exigir_admin)])
+def apagar_chave(codigo: str):
+    with db.ligacao() as conn:
+        if conn.execute("SELECT 1 FROM registos WHERE tipo='chave' AND hora_fim IS NULL AND chave = ?",
+                        (codigo.strip().upper(),)).fetchone():
+            raise HTTPException(status_code=409, detail="Esta chave está entregue. Registe a devolução antes de a remover.")
+        conn.execute("DELETE FROM chaves WHERE codigo = ?", (codigo.strip().upper(),))
+    return {"ok": True}
+
+
+# ----------------------------------------------------------------- exportação
+
+def _nome_ficheiro(extensao: str) -> str:
+    return f"portaria_{datetime.now().strftime('%Y%m%d_%H%M')}.{extensao}"
+
+
+def _titulo(f: Filtros) -> str:
+    if f.turno_id:
+        return f"Relatório do turno n.º {f.turno_id}"
+    if f.data_inicio and f.data_fim and f.data_inicio == f.data_fim == date.today().isoformat():
+        return "Relatório de portaria de hoje"
+    return "Relatório de portaria"
+
+
+@app.get("/api/exportar/csv", dependencies=[Depends(utilizador_ativo)])
+def exportar_csv(f: Filtros = Depends(filtros_da_query)):
+    with db.ligacao() as conn:
+        _, itens = procurar(conn, f)
+    return Response(content=gerar_csv(itens), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": f'attachment; filename="{_nome_ficheiro("csv")}"'})
+
+
+@app.get("/api/exportar/pdf", dependencies=[Depends(utilizador_ativo)])
+def exportar_pdf(f: Filtros = Depends(filtros_da_query)):
+    cfg = db.obter_definicoes()
+    with db.ligacao() as conn:
+        _, itens = procurar(conn, f)
+    pdf = gerar_pdf(itens, _titulo(f), descrever_filtros(f), cfg.get("empresa_nome") or "")
+    return Response(content=pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="{_nome_ficheiro("pdf")}"'})
+
+
+@app.get("/api/resumo", dependencies=[Depends(utilizador_ativo)])
+def resumo(f: Filtros = Depends(filtros_da_query)):
+    with db.ligacao() as conn:
+        total, itens = procurar(conn, f)
+    return {"titulo": _titulo(f), "descricao": descrever_filtros(f), "total": total,
+            "em_curso": sum(1 for r in itens if not r["hora_fim"]), "linhas": [linha_resumo(r) for r in itens]}
+
+
+# ---------------------------------------------------------------------- e-mail
+
+def _registar_envio(utilizador_id, descricao, destinatarios, n, sucesso, erro=None):
+    with db.ligacao() as conn:
+        conn.execute("INSERT INTO envios_log (quando, utilizador_id, descricao, destinatarios, registos, sucesso, erro) "
+                     "VALUES (?,?,?,?,?,?,?)",
+                     (db.agora(), utilizador_id, descricao, ", ".join(destinatarios), n, 1 if sucesso else 0, erro))
+
+
+def _executar_envio(f: Filtros, destinatarios: list[str], assunto: Optional[str], mensagem: Optional[str],
+                    incluir_tabela: bool, anexo_csv: bool, anexo_pdf: bool, quem: dict, descricao: str) -> dict:
+    if not (incluir_tabela or anexo_csv or anexo_pdf):
+        raise HTTPException(status_code=422, detail="Escolha pelo menos: tabela no corpo, CSV ou PDF.")
+    cfg = db.obter_definicoes()
+    with db.ligacao() as conn:
+        _, itens = procurar(conn, f)
+    empresa = cfg.get("empresa_nome") or ""
+    titulo, desc_filtros = _titulo(f), descrever_filtros(f)
+    assunto = assunto or f"{titulo} — {datetime.now().strftime('%d/%m/%Y %H:%M')}"
+    if quem:
+        mensagem = (mensagem + "\n\n" if mensagem else "") + f"Enviado por {quem['nome']} (n.º {quem['numero']})."
+    corpo_html = gerar_html_email(itens, titulo, desc_filtros, empresa, mensagem, incluir_tabela)
+    corpo_texto = (f"{titulo}\n{empresa}\nFiltros: {desc_filtros}\nTotal: {len(itens)} registo(s).\n\n"
+                   + (mensagem or "") + "\n\nVeja a versão HTML deste e-mail ou os anexos.")
+    anexos = []
+    if anexo_csv:
+        anexos.append((_nome_ficheiro("csv"), gerar_csv(itens), "text/csv"))
+    if anexo_pdf:
+        anexos.append((_nome_ficheiro("pdf"), gerar_pdf(itens, titulo, desc_filtros, empresa), "application/pdf"))
+    try:
+        enviar(cfg, destinatarios, assunto, corpo_html, corpo_texto, anexos)
+    except ErroEmail as erro:
+        _registar_envio(quem and quem["id"], descricao, destinatarios, len(itens), False, str(erro))
+        raise HTTPException(status_code=502, detail=str(erro))
+    _registar_envio(quem and quem["id"], descricao, destinatarios, len(itens), True)
+    return {"ok": True, "enviados_para": destinatarios, "registos": len(itens)}
+
+
+def _datas_periodo(periodo: str) -> tuple[Optional[str], Optional[str]]:
+    hoje = date.today()
+    if periodo == "hoje":
+        return hoje.isoformat(), hoje.isoformat()
+    if periodo == "ontem":
+        d = hoje - timedelta(days=1)
+        return d.isoformat(), d.isoformat()
+    if periodo == "7dias":
+        return (hoje - timedelta(days=6)).isoformat(), hoje.isoformat()
+    if periodo == "mes":
+        return hoje.replace(day=1).isoformat(), hoje.isoformat()
+    if periodo == "mes_anterior":
+        fim = hoje.replace(day=1) - timedelta(days=1)
+        return fim.replace(day=1).isoformat(), fim.isoformat()
+    return None, None
+
+
+def _enviar_modelo(m: dict, turno: Optional[dict], quem: dict) -> dict:
+    tipos = [t for t in (m["tipos"] or "").split(",") if t]
+    f = Filtros(tipos=tipos, estado=m["estado"], sala=m["sala"])
+    if m["periodo"] == "turno" and turno:
+        f.turno_id = turno["id"]
+        # inclui também o que ficou em curso / foi fechado durante o turno
+    else:
+        f.data_inicio, f.data_fim = _datas_periodo("hoje" if m["periodo"] == "turno" else m["periodo"])
+    try:
+        destinos = separar_destinatarios(m["destinatarios"])
+    except ErroEmail as erro:
+        raise HTTPException(status_code=422, detail=str(erro))
+    return _executar_envio(f, destinos, m["assunto"], None, bool(m["incluir_tabela"]), bool(m["anexo_csv"]),
+                           bool(m["anexo_pdf"]), quem, f"Modelo: {m['nome']}")
+
+
+@app.get("/api/modelos")
+def listar_modelos(u: dict = Depends(utilizador_ativo)):
+    with db.ligacao() as conn:
+        if u["perfil"] == "admin":
+            linhas = conn.execute("SELECT * FROM modelos_envio ORDER BY ativo DESC, nome").fetchall()
+        else:
+            linhas = conn.execute("SELECT id, nome, tipos, estado, periodo, sala, destinatarios, anexo_csv, anexo_pdf, "
+                                  "incluir_tabela FROM modelos_envio WHERE ativo = 1 AND disponivel_vigilantes = 1 "
+                                  "ORDER BY nome").fetchall()
+    return [dict(r) for r in linhas]
+
+
+def _modelo_para_bd(m: ModeloEnvioIn) -> tuple:
+    try:
+        destinos = ", ".join(separar_destinatarios(m.destinatarios))
+    except ErroEmail as erro:
+        raise HTTPException(status_code=422, detail=str(erro))
+    if not (m.incluir_tabela or m.anexo_csv or m.anexo_pdf):
+        raise HTTPException(status_code=422, detail="Escolha pelo menos: tabela no corpo, CSV ou PDF.")
+    return (m.nome, ",".join(m.tipos), m.estado, m.periodo, m.sala, destinos, m.assunto, int(m.incluir_tabela),
+            int(m.anexo_csv), int(m.anexo_pdf), int(m.ao_fechar_turno), int(m.disponivel_vigilantes), int(m.ativo))
+
+
+CAMPOS_MODELO = ("nome, tipos, estado, periodo, sala, destinatarios, assunto, incluir_tabela, anexo_csv, "
+                 "anexo_pdf, ao_fechar_turno, disponivel_vigilantes, ativo")
+
+
+@app.post("/api/modelos", status_code=201, dependencies=[Depends(exigir_admin)])
+def criar_modelo(m: ModeloEnvioIn):
+    with db.ligacao() as conn:
+        cur = conn.execute(f"INSERT INTO modelos_envio ({CAMPOS_MODELO}) VALUES ({','.join('?' * 13)})", _modelo_para_bd(m))
+    return {"ok": True, "id": cur.lastrowid}
+
+
+@app.put("/api/modelos/{mid}", dependencies=[Depends(exigir_admin)])
+def editar_modelo(mid: int, m: ModeloEnvioIn):
+    with db.ligacao() as conn:
+        sets = ", ".join(f"{c.strip()} = ?" for c in CAMPOS_MODELO.split(","))
+        cur = conn.execute(f"UPDATE modelos_envio SET {sets} WHERE id = ?", _modelo_para_bd(m) + (mid,))
+        if not cur.rowcount:
+            raise HTTPException(status_code=404, detail="Envio não encontrado.")
+    return {"ok": True}
+
+
+@app.delete("/api/modelos/{mid}", dependencies=[Depends(exigir_admin)])
+def apagar_modelo(mid: int):
+    with db.ligacao() as conn:
+        conn.execute("DELETE FROM modelos_envio WHERE id = ?", (mid,))
+    return {"ok": True}
+
+
+@app.post("/api/modelos/{mid}/enviar")
+def enviar_modelo(mid: int, u: dict = Depends(utilizador_ativo)):
+    with db.ligacao() as conn:
+        m = conn.execute("SELECT * FROM modelos_envio WHERE id = ? AND ativo = 1", (mid,)).fetchone()
+    if not m or (u["perfil"] != "admin" and not m["disponivel_vigilantes"]):
+        raise HTTPException(status_code=404, detail="Este envio não está disponível.")
+    return _enviar_modelo(dict(m), u["turno"], u)
+
+
+@app.post("/api/email/enviar")
+def enviar_email(pedido: PedidoEmail, u: dict = Depends(exigir_admin)):
+    cfg = db.obter_definicoes()
+    try:
+        destinatarios = separar_destinatarios(pedido.destinatarios or cfg.get("email_destinatarios") or "")
+    except ErroEmail as erro:
+        raise HTTPException(status_code=422, detail=str(erro))
+    if not destinatarios:
+        raise HTTPException(status_code=422, detail="Indique pelo menos um destinatário.")
+    return _executar_envio(pedido.filtros, destinatarios, pedido.assunto, pedido.mensagem, pedido.incluir_tabela,
+                           pedido.anexo_csv, pedido.anexo_pdf, u, "Envio personalizado")
+
+
+@app.get("/api/envios", dependencies=[Depends(exigir_admin)])
+def historico_envios(limite: int = Query(default=50, ge=1, le=500)):
+    with db.ligacao() as conn:
+        linhas = conn.execute(
+            "SELECT e.*, u.nome AS utilizador FROM envios_log e LEFT JOIN utilizadores u ON u.id = e.utilizador_id "
+            "ORDER BY e.id DESC LIMIT ?", (limite,)).fetchall()
+    return [dict(r) for r in linhas]
+
+
+# ------------------------------------------------------------------ definições
+
+MASCARA = "********"
+
+
+@app.get("/api/definicoes", dependencies=[Depends(exigir_admin)])
+def ler_definicoes():
+    cfg = db.obter_definicoes()
+    cfg["smtp_password"] = MASCARA if cfg.get("smtp_password") else ""
+    cfg["smtp_verificar_cert"] = str(cfg.get("smtp_verificar_cert", "1")) not in ("0", "false")
+    return cfg
+
+
+@app.put("/api/definicoes", dependencies=[Depends(exigir_admin)])
+def gravar_definicoes(d: Definicoes):
+    novos = d.model_dump(exclude_none=True)
+    if novos.get("smtp_password") == MASCARA:
+        novos.pop("smtp_password")
+    if "smtp_verificar_cert" in novos:
+        novos["smtp_verificar_cert"] = "1" if novos["smtp_verificar_cert"] else "0"
+    if novos.get("email_destinatarios"):
+        try:
+            novos["email_destinatarios"] = ", ".join(separar_destinatarios(novos["email_destinatarios"]))
+        except ErroEmail as erro:
+            raise HTTPException(status_code=422, detail=str(erro))
+    db.guardar_definicoes(novos)
+    return {"ok": True}
+
+
+@app.post("/api/email/teste")
+def email_teste(destinatario: Optional[str] = None, u: dict = Depends(exigir_admin)):
+    cfg = db.obter_definicoes()
+    try:
+        destinos = separar_destinatarios(destinatario or cfg.get("smtp_remetente") or "")
+        enviar(cfg, destinos, "Teste de e-mail da Portaria",
+               "<p>O envio de e-mail da <b>Portaria</b> está a funcionar.</p>",
+               "O envio de e-mail da Portaria está a funcionar.")
+    except ErroEmail as erro:
+        _registar_envio(u["id"], "Teste", [destinatario or ""], 0, False, str(erro))
+        raise HTTPException(status_code=502, detail=str(erro))
+    _registar_envio(u["id"], "Teste", destinos, 0, True)
+    return {"ok": True, "enviados_para": destinos}
+
+
+@app.exception_handler(Exception)
+async def erro_inesperado(_, erro: Exception):
+    return JSONResponse(status_code=500, content={"detail": f"Erro interno: {erro}"})

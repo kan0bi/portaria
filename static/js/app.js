@@ -1,0 +1,1353 @@
+/* Portaria & Receção — frontend (JavaScript simples, sem bibliotecas externas) */
+"use strict";
+
+/* ================================================================ utilitários */
+const $ = (sel, raiz = document) => raiz.querySelector(sel);
+const $$ = (sel, raiz = document) => Array.from(raiz.querySelectorAll(sel));
+
+function esc(v) {
+  if (v === null || v === undefined) return "";
+  return String(v).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+function toast(mensagem, tipo = "") {
+  const el = document.createElement("div");
+  el.className = `toast ${tipo}`;
+  el.textContent = mensagem;
+  $("#toasts").appendChild(el);
+  setTimeout(() => el.remove(), tipo === "erro" ? 7000 : 4000);
+}
+
+const estado = {
+  info: { empresa: "Portaria" },
+  eu: null,
+  ativos: [],
+  filtroAtivos: { q: "", tipo: "" },
+  historico: { pagina: 0, limite: 50, total: 0 },
+  modelos: [],
+};
+const ehAdmin = () => estado.eu && estado.eu.perfil === "admin";
+
+class ErroApi extends Error { constructor(msg, status) { super(msg); this.status = status; } }
+
+async function api(metodo, url, corpo, { silencioso401 = false } = {}) {
+  const opcoes = { method: metodo, headers: {}, credentials: "same-origin" };
+  if (corpo !== undefined) { opcoes.headers["Content-Type"] = "application/json"; opcoes.body = JSON.stringify(corpo); }
+  let resposta;
+  try { resposta = await fetch(url, opcoes); }
+  catch (e) { throw new ErroApi("Sem ligação ao servidor. Verifique a rede.", 0); }
+  let dados = null;
+  try { dados = await resposta.json(); } catch (e) { /* sem corpo */ }
+  if (!resposta.ok) {
+    let detalhe = dados && dados.detail;
+    if (Array.isArray(detalhe)) detalhe = detalhe.map(d => d.msg).join("; ");
+    if (resposta.status === 401 && !silencioso401 && !url.endsWith("/api/login")) sessaoTerminada();
+    throw new ErroApi(detalhe || `Erro ${resposta.status}`, resposta.status);
+  }
+  return dados;
+}
+
+/* --------------------------------------------------------------- datas */
+const pad = n => String(n).padStart(2, "0");
+const isoData = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+function paraDate(t) {
+  if (!t) return null;
+  const [d, h = "00:00:00"] = t.split(" ");
+  const [a, m, dia] = d.split("-").map(Number);
+  const [hh, mm, ss = 0] = h.split(":").map(Number);
+  return new Date(a, m - 1, dia, hh, mm, ss);
+}
+const hm = d => `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+function fmtDH(t) {
+  const d = paraDate(t);
+  return d ? `${pad(d.getDate())}/${pad(d.getMonth() + 1)}/${d.getFullYear()} ${hm(d)}` : "";
+}
+function fmtHora(t) {
+  const d = paraDate(t);
+  if (!d) return "";
+  return isoData(d) === isoData(new Date()) ? hm(d) : `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${hm(d)}`;
+}
+function duracao(inicio, fim) {
+  const a = paraDate(inicio);
+  if (!a) return "";
+  const b = fim ? paraDate(fim) : new Date();
+  let m = Math.max(0, Math.floor((b - a) / 60000));
+  const dias = Math.floor(m / 1440); m -= dias * 1440;
+  const h = Math.floor(m / 60), mi = m % 60;
+  if (dias) return `${dias}d ${h}h${pad(mi)}`;
+  return h ? `${h}h${pad(mi)}` : `${mi} min`;
+}
+const isoAgora = () => { const d = new Date(); return `${isoData(d)} ${hm(d)}:${pad(d.getSeconds())}`; };
+const paraLocal = t => (t ? t.slice(0, 16).replace(" ", "T") : "");
+function periodo(nome) {
+  const hoje = new Date(), r = { data_inicio: "", data_fim: "" };
+  if (nome === "hoje") r.data_inicio = r.data_fim = isoData(hoje);
+  else if (nome === "ontem") { const d = new Date(); d.setDate(d.getDate() - 1); r.data_inicio = r.data_fim = isoData(d); }
+  else if (nome === "7dias") { const d = new Date(); d.setDate(d.getDate() - 6); r.data_inicio = isoData(d); r.data_fim = isoData(hoje); }
+  else if (nome === "mes") { r.data_inicio = isoData(new Date(hoje.getFullYear(), hoje.getMonth(), 1)); r.data_fim = isoData(hoje); }
+  else if (nome === "mes_anterior") {
+    r.data_inicio = isoData(new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1));
+    r.data_fim = isoData(new Date(hoje.getFullYear(), hoje.getMonth(), 0));
+  }
+  return r;
+}
+function normalizarMatricula(v) {
+  if (!v) return "";
+  let m = v.toUpperCase().replace(/[\s._]/g, "");
+  const a = m.replace(/[^A-Z0-9]/g, "");
+  if (a.length === 6 && !m.includes("-")) m = `${a.slice(0, 2)}-${a.slice(2, 4)}-${a.slice(4, 6)}`;
+  return m;
+}
+const mat = v => (v ? `<span class="mat"><span>${esc(v)}</span></span>` : "—");
+const iniciais = nome => (nome || "?").split(/\s+/).filter(Boolean).map(p => p[0]).slice(0, 2).join("").toUpperCase();
+
+/* ================================================================== ícones */
+const SVG = p => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${p}</svg>`;
+const ICONES = {
+  funcionario: SVG('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>'),
+  viatura: SVG('<path d="M5 16V11l2-5h10l2 5v5"/><path d="M3 16h18v3H3z"/><circle cx="7.5" cy="19" r="1.5"/><circle cx="16.5" cy="19" r="1.5"/><path d="M5 11h14"/>'),
+  visitante: SVG('<rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2.2"/><path d="M5.8 16c.6-1.6 1.8-2.4 3.2-2.4s2.6.8 3.2 2.4"/><path d="M15 10h3M15 13h3"/>'),
+  troca: SVG('<path d="M4 8h13l-3-3"/><path d="M20 16H7l3 3"/>'),
+  talao: SVG('<path d="M6 3h12v18l-2-1.5-2 1.5-2-1.5-2 1.5-2-1.5L6 21z"/><path d="M9 8h6M9 12h6"/>'),
+  editar: SVG('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/>'),
+  certo: SVG('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
+  chave: SVG('<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M14 9l2 2"/>'),
+};
+
+/* ========================================================= os 4 tipos */
+const TIPOS = {
+  funcionario: {
+    titulo: "Funcionário", curto: "Funcionário", cor: "var(--funcionario)", tecla: "F1",
+    inicio: "Entrada", fim: "Saída", acaoAbrir: "Registar entrada", acaoFechar: "Registar saída",
+    estadoAtivo: "No interior", contagem: "no interior",
+    campos: [
+      { n: "nome", l: "Nome completo", req: true, dl: "nome", largo: true },
+      { n: "departamento", l: "Departamento ou sala", dl: "departamento", largo: true },
+      { n: "observacoes", l: "Observações", t: "textarea", largo: true },
+    ],
+  },
+  viatura: {
+    titulo: "Viatura da frota", curto: "Viatura", cor: "var(--viatura)", tecla: "F2",
+    inicio: "Saída", fim: "Regresso", acaoAbrir: "Registar saída da viatura", acaoFechar: "Registar regresso",
+    estadoAtivo: "Viatura fora", contagem: "fora",
+    campos: [
+      { n: "matricula", l: "Matrícula", req: true, dl: "matricula", mat: true },
+      { n: "modelo", l: "Marca e modelo", dl: "modelo" },
+      { n: "nome", l: "Condutor", req: true, dl: "nome" },
+      { n: "km_saida", l: "Km à saída", t: "number" },
+      { n: "destino", l: "Destino ou motivo", dl: "destino", largo: true },
+      { n: "observacoes", l: "Observações", t: "textarea", largo: true },
+    ],
+  },
+  visitante: {
+    titulo: "Cliente, freelancer ou visitante", curto: "Visitante", cor: "var(--visitante)", tecla: "F3",
+    inicio: "Entrada", fim: "Saída", acaoAbrir: "Registar entrada", acaoFechar: "Registar saída",
+    estadoAtivo: "No interior", contagem: "no interior",
+    campos: [
+      { n: "nome", l: "Nome", req: true, dl: "nome" },
+      { n: "categoria", l: "Categoria", t: "select", opcoes: ["Visitante", "Cliente", "Freelancer", "Fornecedor", "Outro"] },
+      { n: "empresa", l: "Empresa ou entidade", dl: "empresa" },
+      { n: "documento", l: "Documento (CC, BI ou NIF)", ajuda: "opcional" },
+      { n: "pessoa_visitar", l: "Pessoa a visitar", dl: "pessoa_visitar" },
+      { n: "departamento", l: "Sala de destino", dl: "departamento" },
+      { n: "observacoes", l: "Observações", t: "textarea", largo: true },
+    ],
+  },
+  troca: {
+    titulo: "Troca de viatura de técnico", curto: "Troca", cor: "var(--troca)", tecla: "F4",
+    inicio: "Entrega", fim: "Retorno", acaoAbrir: "Registar troca", acaoFechar: "Registar retorno",
+    estadoAtivo: "Carro no parque", contagem: "no parque",
+    campos: [
+      { n: "nome", l: "Nome do técnico", req: true, dl: "nome", largo: true },
+      { n: "matricula_pessoal", l: "Matrícula da viatura pessoal", ajuda: "fica no parque", req: true, dl: "matricula_pessoal", mat: true },
+      { n: "lugar", l: "Lugar de estacionamento", ajuda: "opcional" },
+      { n: "matricula", l: "Matrícula da viatura da empresa", req: true, dl: "matricula", mat: true },
+      { n: "modelo", l: "Marca e modelo da viatura da empresa", dl: "modelo" },
+      { n: "km_saida", l: "Km à saída", t: "number" },
+      { n: "observacoes", l: "Observações", t: "textarea", largo: true },
+    ],
+  },
+  chave: {
+    titulo: "Chave de sala", curto: "Chave", cor: "var(--chave)", tecla: "",
+    inicio: "Entrega", fim: "Devolução", acaoAbrir: "Entregar chave", acaoFechar: "Registar devolução",
+    estadoAtivo: "Chave entregue", contagem: "entregues",
+    campos: [
+      { n: "chave", l: "Chave", req: true, dl: "chave", cls: "input-chave" },
+      { n: "departamento", l: "Sala", dl: "departamento" },
+      { n: "nome", l: "Entregue a", req: true, dl: "nome" },
+      { n: "empresa", l: "Departamento ou empresa", dl: "empresa", ajuda: "opcional" },
+      { n: "observacoes", l: "Observações", t: "textarea", largo: true },
+    ],
+  },
+};
+const SUBTITULO = { funcionario: "Entrada", viatura: "Saída da viatura", visitante: "Entrada", troca: "Técnico deixa o carro", chave: "Entregar chave" };
+const TITULO_ACAO = { funcionario: "Funcionário", viatura: "Viatura da frota", visitante: "Visitante", troca: "Troca de carro", chave: "Chave de sala" };
+const chaveMini = c => (c ? `<span class="chave-mini">${esc(c)}</span>` : "—");
+
+function badgeEstado(r) {
+  return r.hora_fim ? `<span class="estado fim">Concluído</span>` : `<span class="estado curso">${esc(TIPOS[r.tipo].estadoAtivo)}</span>`;
+}
+function detalheTexto(r, { semSala = false } = {}) {
+  const p = [];
+  if (r.tipo === "funcionario") { if (r.departamento && !semSala) p.push(r.departamento); }
+  else if (r.tipo === "viatura") {
+    if (r.modelo) p.push(r.modelo);
+    if (r.destino && !semSala) p.push(`destino ${r.destino}`);
+    if (r.km_saida != null) p.push(r.km_entrada != null ? `${r.km_saida} → ${r.km_entrada} km (${r.km_entrada - r.km_saida} km)` : `${r.km_saida} km à saída`);
+  } else if (r.tipo === "visitante") {
+    if (r.categoria) p.push(r.categoria);
+    if (r.empresa) p.push(r.empresa);
+    if (r.pessoa_visitar) p.push(`visita ${r.pessoa_visitar}`);
+    if (r.departamento && !semSala) p.push(r.departamento);
+    if (r.documento) p.push(`doc. ${r.documento}`);
+  } else if (r.tipo === "chave") {
+    if (r.departamento && !semSala) p.push(r.departamento);
+    if (r.empresa) p.push(r.empresa);
+  } else if (r.tipo === "troca") {
+    if (r.lugar) p.push(`lugar ${r.lugar}`);
+    if (r.modelo) p.push(r.modelo);
+    if (r.km_saida != null) p.push(r.km_entrada != null ? `${r.km_saida} → ${r.km_entrada} km` : `${r.km_saida} km à saída`);
+  }
+  if (r.observacoes) p.push(r.observacoes);
+  return p.map(esc).join(", ");
+}
+
+/* ================================================================= ecrãs */
+function mostrarEcra(nome) {
+  for (const id of ["ecraEntrar", "ecraPassword", "ecraTurno", "app"]) $(`#${id}`).classList.toggle("hidden", id !== nome);
+}
+
+let avisoSessao = false;
+function sessaoTerminada() {
+  estado.eu = null;
+  mostrarEcra("ecraEntrar");
+  if (!avisoSessao) { avisoSessao = true; setTimeout(() => (avisoSessao = false), 3000); }
+  setTimeout(() => $("#formEntrar").numero.focus(), 50);
+}
+
+async function rotear() {
+  try { estado.eu = await api("GET", "/api/eu", undefined, { silencioso401: true }); }
+  catch (e) { mostrarEcra("ecraEntrar"); setTimeout(() => $("#formEntrar").numero.focus(), 50); return; }
+  const eu = estado.eu;
+  if (eu.mudar_password) { mostrarEcra("ecraPassword"); setTimeout(() => $("#formPasswordInicial").atual.focus(), 50); return; }
+  if (!eu.turno && !(ehAdmin() && sessionStorage.getItem("semTurno") === String(eu.id))) { await mostrarInicioTurno(); return; }
+  entrarNaApp();
+}
+
+async function mostrarInicioTurno() {
+  const eu = estado.eu;
+  const h = new Date().getHours();
+  $("#saudacao").textContent = `${h < 13 ? "Bom dia" : h < 20 ? "Boa tarde" : "Boa noite"}, ${eu.nome.split(" ")[0]}`;
+  $("#saudacaoSub").textContent = `Vigilante n.º ${eu.numero}. Inicie o turno para começar a registar.`;
+  $("#btnSemTurno").hidden = !ehAdmin();
+  $("#passagemTurno").innerHTML = "";
+  mostrarEcra("ecraTurno");
+  try {
+    const p = await api("GET", "/api/turnos/passagem");
+    let html = "";
+    if (p.anterior && p.anterior.notas_fim) {
+      html += `<div class="passagem"><b>Passagem de turno de ${esc(p.anterior.vigilante)}, ${esc(fmtDH(p.anterior.fim))}</b><p>${esc(p.anterior.notas_fim)}</p></div>`;
+    }
+    if (p.abertos_outros.length) {
+      html += `<div class="passagem"><b>Turnos ainda abertos</b><p>${p.abertos_outros.map(t => `${esc(t.vigilante)} (n.º ${esc(t.numero)}) desde ${esc(fmtDH(t.inicio))}`).join("\n")}</p></div>`;
+    }
+    if (p.em_curso) html += `<p class="subtil" style="margin-top:0">Há <b>${p.em_curso}</b> registo(s) em curso deixados pelos turnos anteriores.</p>`;
+    $("#passagemTurno").innerHTML = html;
+  } catch (e) { /* informação opcional */ }
+  setTimeout(() => $("#btnIniciarTurno").focus(), 50);
+}
+
+function entrarNaApp() {
+  mostrarEcra("app");
+  $$(".so-admin").forEach(el => el.classList.toggle("hidden", !ehAdmin()));
+  atualizarCartaoTurno();
+  carregarSugestoes();
+  carregarPainel();
+  if (ehAdmin()) api("GET", "/api/definicoes").then(c => {
+    estado.destinatariosPadrao = c.email_destinatarios || "";
+    if (!$("#formEmail").destinatarios.value) $("#formEmail").destinatarios.value = estado.destinatariosPadrao;
+  }).catch(() => {});
+  const inicial = location.hash.replace("#", "");
+  mudarVista(["chaves", "historico", "relatorios", "admin"].includes(inicial) && (inicial !== "admin" || ehAdmin()) ? inicial : "painel");
+}
+
+function atualizarCartaoTurno() {
+  const eu = estado.eu;
+  if (!eu) return;
+  $("#iniciais").textContent = iniciais(eu.nome);
+  $("#nomeUtilizador").textContent = eu.nome;
+  $("#numeroUtilizador").textContent = `${eu.perfil === "admin" ? "Administração" : "Vigilante"} n.º ${eu.numero}`;
+  if (eu.turno) {
+    $("#estadoTurno").innerHTML = `Turno desde ${esc(fmtHora(eu.turno.inicio))}<br><span class="num">${duracao(eu.turno.inicio)}</span> de serviço`;
+    $("#btnTerminarTurno").textContent = "Terminar turno";
+  } else {
+    $("#estadoTurno").textContent = "Sem turno iniciado.";
+    $("#btnTerminarTurno").textContent = "Iniciar turno";
+  }
+}
+
+/* ================================================================= relógio */
+function atualizarRelogio() {
+  const d = new Date();
+  let data = d.toLocaleDateString("pt-PT", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+  data = data.charAt(0).toUpperCase() + data.slice(1);
+  $$(".js-relogio").forEach(el => (el.textContent = `${hm(d)}:${pad(d.getSeconds())}`));
+  $$(".js-relogio-grande").forEach(el => (el.innerHTML = `${hm(d)}<span class="seg">:${pad(d.getSeconds())}</span>`));
+  $$(".js-data").forEach(el => (el.textContent = data));
+  if (d.getSeconds() === 0) atualizarCartaoTurno();
+}
+
+/* =============================================================== navegação */
+const TITULOS = { painel: "Painel", chaves: "Chaves", historico: "Histórico", relatorios: "Relatórios e e-mail", admin: "Administração" };
+function mudarVista(nome) {
+  $$("#navegacao button").forEach(b => b.classList.toggle("ativo", b.dataset.vista === nome));
+  $$(".vista").forEach(s => s.classList.toggle("ativa", s.id === `vista-${nome}`));
+  $("#tituloVista").textContent = TITULOS[nome];
+  if (nome === "historico") carregarHistorico();
+  if (nome === "chaves") carregarChaves();
+  if (nome === "relatorios") { carregarModelosVigilante(); atualizarPrevisualizacao(); }
+  if (nome === "admin") mudarSubAdmin($("#subAdmin .ativo").dataset.sub);
+  history.replaceState(null, "", `#${nome}`);
+}
+
+/* ============================================================== sugestões */
+async function carregarSugestoes() {
+  try {
+    const s = await api("GET", "/api/sugestoes");
+    for (const [campo, valores] of Object.entries(s)) {
+      const dl = $(`#dl-${campo}`);
+      if (dl) dl.innerHTML = valores.map(v => `<option value="${esc(v)}">`).join("");
+    }
+    const todas = [...new Set([...(s.matricula || []), ...(s.matricula_pessoal || [])])];
+    $("#dl-matriculas").innerHTML = todas.map(v => `<option value="${esc(v)}">`).join("");
+  } catch (e) { /* opcional */ }
+}
+
+/* ================================================================== painel */
+async function carregarPainel() {
+  if (!estado.eu) return;
+  try {
+    const d = await api("GET", "/api/painel");
+    estado.ativos = d.ativos;
+    renderRegua(d.regua);
+    renderAcoes(d.contagem);
+    renderAtivos();
+  } catch (e) {
+    if (e.status !== 401) $("#listaAtivos").innerHTML = `<div class="livro-vazio"><b>Não foi possível atualizar</b>${esc(e.message)}</div>`;
+  }
+}
+
+function renderRegua(r) {
+  const inicio = paraDate(r.inicio), agora = paraDate(r.agora);
+  let fim = new Date(Math.max(inicio.getTime() + 8 * 3600e3, agora.getTime() + 45 * 60e3));
+  fim.setMinutes(0, 0, 0); fim = new Date(fim.getTime() + 3600e3);
+  const total = fim - inicio;
+  const pos = d => Math.min(100, Math.max(0, ((d - inicio) / total) * 100));
+  const horas = Math.ceil(total / 3600e3);
+  const passo = horas > 16 ? 3 : horas > 10 ? 2 : 1;
+
+  let marcasHora = "";
+  const h0 = new Date(inicio); h0.setMinutes(0, 0, 0);
+  for (let t = new Date(h0.getTime() + 3600e3); t <= fim; t = new Date(t.getTime() + 3600e3)) {
+    if (t.getHours() % passo) continue;
+    marcasHora += `<div class="regua-hora" style="left:${pos(t)}%"><span>${pad(t.getHours())}h</span></div>`;
+  }
+  const abre = r.eventos.filter(e => e.acao === "abre"), fecha = r.eventos.filter(e => e.acao === "fecha");
+  const marcas = r.eventos.map(e => {
+    const t = TIPOS[e.tipo];
+    const acao = e.acao === "abre" ? t.inicio : t.fim;
+    return `<div class="regua-marca ${e.acao}" style="left:${pos(paraDate(e.hora))}%; background:${t.cor}" title="${esc(fmtHora(e.hora))}, ${esc(acao)}: ${esc(e.nome)}"></div>`;
+  }).join("");
+  const titulo = r.do_turno
+    ? `Turno de <b>${esc(estado.eu.nome)}</b>, desde as ${hm(inicio)}`
+    : `<b>Últimas 8 horas</b> <span class="subtil">(sem turno iniciado)</span>`;
+
+  $("#regua").innerHTML = `
+    <div class="regua-topo">
+      <div>${titulo}</div>
+      <div class="totais">
+        <span><span class="num">${abre.length}</span>registos abertos</span>
+        <span><span class="num">${fecha.length}</span>saídas e regressos</span>
+      </div>
+    </div>
+    <div class="regua-pista" role="img" aria-label="Linha do turno: ${abre.length} registos abertos e ${fecha.length} saídas desde as ${hm(inicio)}">
+      <div class="regua-eixo"></div>
+      <div class="regua-passado" style="width:${pos(agora)}%"></div>
+      ${marcasHora}${marcas}
+      <div class="regua-agora" style="left:${pos(agora)}%"><span>${hm(agora)}</span></div>
+    </div>
+    <div class="regua-legenda">
+      ${Object.values(TIPOS).map(t => `<span><i style="background:${t.cor}"></i>${esc(t.curto)}</span>`).join("")}
+      <span><i style="background:var(--tinta-3)"></i>Saídas e regressos (por baixo da linha)</span>
+    </div>`;
+}
+
+function renderAcoes(contagem) {
+  $("#acoesRegisto").innerHTML = Object.entries(TIPOS).map(([k, t]) => `
+    <button class="acao" style="--cor:${t.cor}" data-novo="${k}">
+      <span class="ico">${ICONES[k]}</span>
+      <span><b>${TITULO_ACAO[k]}</b><span>${SUBTITULO[k]}${t.tecla ? `<kbd>${t.tecla}</kbd>` : ""}</span></span>
+      <span class="contagem"><span class="num">${contagem[k] || 0}</span><small>${t.contagem}</small></span>
+    </button>`).join("");
+}
+
+function textoPesquisavel(r) {
+  return [r.nome, r.departamento, r.empresa, r.pessoa_visitar, r.matricula, r.matricula_pessoal,
+    (r.matricula || "").replace(/-/g, ""), (r.matricula_pessoal || "").replace(/-/g, ""),
+    r.modelo, r.destino, r.lugar, r.documento, r.categoria, r.chave, r.observacoes]
+    .filter(Boolean).join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+}
+
+function renderAtivos() {
+  const { q, tipo } = estado.filtroAtivos;
+  const termos = q.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/\s+/).filter(Boolean);
+  const lista = estado.ativos.filter(r => (!tipo || r.tipo === tipo) && termos.every(t => textoPesquisavel(r).includes(t)));
+  $("#contadorAtivos").textContent = lista.length;
+  if (!lista.length) {
+    $("#listaAtivos").innerHTML = estado.ativos.length
+      ? `<div class="livro-vazio"><b>Sem resultados</b>Nenhum registo em curso corresponde à pesquisa.</div>`
+      : `<div class="livro-vazio"><b>Ninguém no interior</b>Use os botões acima para registar uma entrada ou saída de viatura.</div>`;
+    return;
+  }
+  $("#listaAtivos").innerHTML = lista.map(linhaLivro).join("");
+}
+
+function linhaLivro(r) {
+  const t = TIPOS[r.tipo];
+  let placas = "";
+  if (r.tipo === "viatura") placas = `<div>${mat(r.matricula)}</div>`;
+  if (r.tipo === "troca") placas = `<div>${mat(r.matricula)} frota</div><div>${mat(r.matricula_pessoal)} no parque</div>`;
+  if (r.tipo === "chave") placas = `<div>${chaveMini(r.chave)} chave</div>`;
+  return `
+    <div class="linha-livro" style="--cor:${t.cor}">
+      <div class="faixa"></div>
+      <div class="quando"><span class="num">${esc(fmtHora(r.hora_inicio))}</span><small>há ${duracao(r.hora_inicio)}</small></div>
+      <div class="quem"><b>${esc(r.nome)}</b><span class="tipo">${esc(t.curto)}</span><div class="det">${detalheTexto(r) || "&nbsp;"}</div></div>
+      <div class="placas">${placas}</div>
+      <div class="botoes">
+        <button class="btn saida" data-fechar="${r.id}">${ICONES.certo}${esc(t.acaoFechar)}</button>
+        <button class="btn icone" title="Imprimir talão" aria-label="Imprimir talão" data-talao="${r.id}">${ICONES.talao}</button>
+        ${ehAdmin() ? `<button class="btn icone" title="Editar" aria-label="Editar" data-editar="${r.id}">${ICONES.editar}</button>` : ""}
+      </div>
+    </div>`;
+}
+
+/* Junta o texto de cada rótulo (nome, *, ajuda) num só bloco, antes do campo. */
+function arrumarRotulos(raiz = document) {
+  $$("label.campo", raiz).forEach(label => {
+    if (label.querySelector(":scope > .rotulo")) return;
+    const campo = label.querySelector("input, select, textarea");
+    const nos = [];
+    for (const n of Array.from(label.childNodes)) { if (n === campo) break; nos.push(n); }
+    if (!nos.some(n => n.textContent.trim())) return;
+    const span = document.createElement("span");
+    span.className = "rotulo";
+    nos.forEach(n => span.appendChild(n));
+    label.insertBefore(span, label.firstChild);
+  });
+}
+
+/* =================================================================== modal */
+function abrirModal(titulo, html, { estreita = false, cor = "" } = {}) {
+  $("#modalTitulo").innerHTML = titulo;
+  $("#modalCorpo").innerHTML = html;
+  arrumarRotulos($("#modalCorpo"));
+  const caixa = $("#modalCaixa");
+  caixa.classList.toggle("estreita", estreita);
+  caixa.style.setProperty("--cor", cor || "var(--guarita)");
+  $("#modal").classList.remove("hidden");
+  $("#modal").setAttribute("data-aberto", "");
+  const foco = $("#modalCorpo [data-foco]") || $("#modalCorpo input:not([type=hidden]):not([disabled]), #modalCorpo select, #modalCorpo textarea, #modalCorpo .btn");
+  if (foco) setTimeout(() => foco.focus(), 30);
+}
+function fecharModal() {
+  $("#modal").classList.add("hidden");
+  $("#modal").removeAttribute("data-aberto");
+  $("#modalCorpo").innerHTML = "";
+}
+
+/* ========================================================= formulário registo */
+function htmlCampo(c, valor) {
+  const id = `f_${c.n}`;
+  const rotulo = `<span>${esc(c.l)}${c.req ? ' <span class="req">*</span>' : ""}${c.ajuda ? ` <small>(${esc(c.ajuda)})</small>` : ""}</span>`;
+  const v = valor == null ? "" : valor;
+  const comum = `id="${id}" name="${c.n}" ${c.req ? "required" : ""}`;
+  let input;
+  if (c.t === "textarea") input = `<textarea ${comum} rows="2">${esc(v)}</textarea>`;
+  else if (c.t === "select") input = `<select ${comum}>${c.opcoes.map(o => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+  else if (c.t === "number") input = `<input type="number" min="0" step="1" inputmode="numeric" ${comum} value="${esc(v)}">`;
+  else input = `<input type="text" ${comum} value="${esc(v)}" ${c.dl ? `list="dl-${c.dl}"` : ""} ${c.mat ? 'class="input-mat"' : c.cls ? `class="${c.cls}"` : ""} autocomplete="off">`;
+  return `<label class="campo ${c.largo ? "largo" : ""}" for="${id}">${rotulo}${input}</label>`;
+}
+
+function abrirFormulario(tipo, registo = null, preenchido = {}) {
+  const t = TIPOS[tipo];
+  const edicao = !!registo;
+  if (!edicao && !estado.eu.turno && !ehAdmin()) { toast("Inicie o seu turno antes de fazer registos.", "erro"); return; }
+  const campos = t.campos.map(c => htmlCampo(c, registo ? registo[c.n] : (preenchido[c.n] ?? (c.t === "select" ? c.opcoes[0] : ""))));
+  if (edicao) {
+    if (tipo === "viatura" || tipo === "troca") campos.push(htmlCampo({ n: "km_entrada", l: "Km à entrada", t: "number" }, registo.km_entrada));
+    campos.push(`
+      <label class="campo">${esc(t.inicio)}<input type="datetime-local" name="hora_inicio" value="${paraLocal(registo.hora_inicio)}" required></label>
+      <label class="campo">${esc(t.fim)}<input type="datetime-local" name="hora_fim" value="${paraLocal(registo.hora_fim)}"></label>
+      ${registo.hora_fim ? `<label class="check largo"><input type="checkbox" name="reabrir"> Reabrir o registo (volta a ficar em curso)</label>` : ""}
+      <p class="mini largo" style="margin:0">Registado por ${esc(registo.registado_por || "—")}${registo.fechado_por_nome ? `, baixa dada por ${esc(registo.fechado_por_nome)}` : ""}.</p>`);
+  }
+  abrirModal(edicao ? `Editar registo n.º ${registo.id}` : esc(t.acaoAbrir === "Registar entrada" ? `${t.titulo}: registar entrada` : preenchido.chave ? `Entregar a chave ${preenchido.chave}` : t.acaoAbrir), `
+    <form id="formRegisto" autocomplete="off" novalidate>
+      <div class="grelha-form">${campos.join("")}</div>
+      ${edicao ? "" : `<p class="mini" style="margin:.9rem 0 0">A hora de ${esc(t.inicio.toLowerCase())} fica registada automaticamente (${hm(new Date())}), em nome de ${esc(estado.eu.nome)}.</p>`}
+      <div class="linha-acoes">
+        ${edicao ? `<button type="button" class="btn perigo esq" id="btnApagar">Apagar registo</button>` : ""}
+        <button type="button" class="btn grande" data-cancelar>Cancelar</button>
+        <button type="submit" class="btn primario grande">${edicao ? "Guardar alterações" : esc(t.acaoAbrir)}</button>
+      </div>
+    </form>`, { cor: t.cor });
+
+  const form = $("#formRegisto");
+  $("[data-cancelar]", form).onclick = fecharModal;
+  $$(".input-mat", form).forEach(inp => inp.addEventListener("blur", () => (inp.value = normalizarMatricula(inp.value))));
+  const inpMat = form.elements.matricula;
+  if (inpMat && !edicao) {
+    inpMat.addEventListener("change", async () => {
+      inpMat.value = normalizarMatricula(inpMat.value);
+      if (!inpMat.value) return;
+      try {
+        const v = await api("GET", `/api/viaturas/${encodeURIComponent(inpMat.value)}`);
+        if (form.elements.modelo && !form.elements.modelo.value && v.modelo) form.elements.modelo.value = v.modelo;
+        if (form.elements.km_saida && !form.elements.km_saida.value && v.km_atual != null) form.elements.km_saida.value = v.km_atual;
+        if (!v.ativa) toast(`A viatura ${v.matricula} está inativa na frota.`, "erro");
+      } catch (e) { /* viatura nova */ }
+    });
+  }
+  const inpChave = form.elements.chave;
+  if (inpChave && !edicao) {
+    inpChave.addEventListener("change", async () => {
+      inpChave.value = inpChave.value.trim().toUpperCase();
+      if (!inpChave.value) return;
+      try {
+        const c = await api("GET", `/api/chaves/${encodeURIComponent(inpChave.value)}`);
+        if (c.sala && !form.elements.departamento.value) form.elements.departamento.value = c.sala;
+      } catch (e) { /* chave nova: entra no quadro automaticamente */ }
+    });
+    if (preenchido.chave) setTimeout(() => form.elements.nome.focus(), 60);
+  }
+  if (edicao) $("#btnApagar").onclick = () => apagarRegisto(registo);
+
+  form.onsubmit = async ev => {
+    ev.preventDefault();
+    const faltam = t.campos.filter(c => c.req && !form.elements[c.n].value.trim()).map(c => c.l);
+    if (faltam.length) { toast(`Preencha: ${faltam.join(", ")}.`, "erro"); return; }
+    const corpo = {};
+    for (const c of t.campos) {
+      let v = form.elements[c.n].value.trim();
+      if (c.mat) v = normalizarMatricula(v);
+      if (c.cls === "input-chave") v = v.toUpperCase();
+      corpo[c.n] = c.t === "number" ? (v === "" ? null : parseInt(v, 10)) : (v || null);
+    }
+    const botao = $('button[type="submit"]', form);
+    botao.disabled = true;
+    try {
+      if (edicao) {
+        if (form.elements.km_entrada) { const v = form.elements.km_entrada.value.trim(); corpo.km_entrada = v === "" ? null : parseInt(v, 10); }
+        corpo.hora_inicio = form.elements.hora_inicio.value;
+        corpo.hora_fim = form.elements.hora_fim.value || null;
+        corpo.reabrir = !!(form.elements.reabrir && form.elements.reabrir.checked);
+        await api("PUT", `/api/registos/${registo.id}`, corpo);
+        toast("Alterações guardadas.", "ok");
+      } else {
+        corpo.tipo = tipo;
+        const novo = await api("POST", "/api/registos", corpo);
+        toast(`${t.inicio} registada: ${novo.nome}, ${hm(paraDate(novo.hora_inicio))}.`, "ok");
+      }
+      fecharModal();
+      atualizarTudo();
+    } catch (e) { toast(e.message, "erro"); botao.disabled = false; }
+  };
+}
+
+/* ================================================================ baixa */
+async function obterRegisto(id) { return estado.ativos.find(r => r.id === id) || api("GET", `/api/registos/${id}`); }
+
+async function fecharRegisto(id) {
+  const r = await obterRegisto(id);
+  const t = TIPOS[r.tipo];
+  if (r.tipo === "funcionario" || r.tipo === "visitante" || r.tipo === "chave") {
+    try {
+      await api("POST", `/api/registos/${id}/fechar`, {});
+      toast(r.tipo === "chave" ? `Chave ${r.chave} devolvida por ${r.nome}.` : `${t.fim} registada: ${r.nome} (${duracao(r.hora_inicio)}).`, "ok");
+      atualizarTudo();
+    } catch (e) { toast(e.message, "erro"); }
+    return;
+  }
+  const lembrete = r.tipo === "troca"
+    ? `<div class="aviso" style="margin-bottom:1rem">${esc(r.nome)} devolve ${mat(r.matricula)} e leva a viatura pessoal ${mat(r.matricula_pessoal)}${r.lugar ? `, lugar ${esc(r.lugar)}` : ""}.</div>`
+    : `<p style="margin-top:0">${mat(r.matricula)} ${esc(r.modelo || "")}, condutor ${esc(r.nome)}</p>`;
+  abrirModal(esc(t.acaoFechar), `
+    <form id="formFecho" autocomplete="off">
+      ${lembrete}
+      <div class="grelha-form">
+        <label class="campo">Km à saída<input type="text" value="${r.km_saida ?? "—"}" disabled></label>
+        <label class="campo">Km à entrada <small>(opcional)</small><input type="number" name="km_entrada" min="${r.km_saida ?? 0}" inputmode="numeric" data-foco></label>
+        <label class="campo largo">Observações <small>(opcional)</small><input type="text" name="observacoes" placeholder="ex.: sem danos, depósito a meio"></label>
+      </div>
+      <div class="linha-acoes">
+        <button type="button" class="btn grande" data-cancelar>Cancelar</button>
+        <button class="btn saida grande">${ICONES.certo}${esc(t.acaoFechar)}</button>
+      </div>
+    </form>`, { estreita: true, cor: t.cor });
+  $("#formFecho [data-cancelar]").onclick = fecharModal;
+  $("#formFecho").onsubmit = async ev => {
+    ev.preventDefault();
+    const km = ev.target.km_entrada.value.trim();
+    try {
+      await api("POST", `/api/registos/${id}/fechar`, { km_entrada: km === "" ? null : parseInt(km, 10), observacoes: ev.target.observacoes.value.trim() || null });
+      toast(`${t.fim} registado: ${r.matricula} (${duracao(r.hora_inicio)}).`, "ok");
+      fecharModal();
+      atualizarTudo();
+    } catch (e) { toast(e.message, "erro"); }
+  };
+}
+
+async function editarRegisto(id) {
+  try { const r = await api("GET", `/api/registos/${id}`); abrirFormulario(r.tipo, r); }
+  catch (e) { toast(e.message, "erro"); }
+}
+
+async function apagarRegisto(r) {
+  if (!confirm(`Apagar o registo n.º ${r.id} (${r.nome})? Esta ação não pode ser desfeita.`)) return;
+  try { await api("DELETE", `/api/registos/${r.id}`); toast("Registo apagado.", "ok"); fecharModal(); atualizarTudo(); }
+  catch (e) { toast(e.message, "erro"); }
+}
+
+const imprimirTalao = id => window.open(`/imprimir?id=${id}&formato=talao`, "_blank");
+
+/* ================================================================== turnos */
+async function iniciarTurno(notas) {
+  await api("POST", "/api/turnos/iniciar", { notas: notas || null });
+  sessionStorage.removeItem("semTurno");
+  estado.eu = await api("GET", "/api/eu");
+  toast(`Turno iniciado às ${hm(new Date())}.`, "ok");
+}
+
+async function abrirTerminarTurno() {
+  if (!estado.eu.turno) {
+    abrirModal("Iniciar turno", `
+      <form id="formTurnoModal"><label class="campo">Notas de início <small>opcional</small><textarea name="notas" rows="2"></textarea></label>
+      <div class="linha-acoes"><button type="button" class="btn" data-cancelar>Cancelar</button><button class="btn sinal grande">Iniciar turno</button></div></form>`, { estreita: true });
+    $("#formTurnoModal [data-cancelar]").onclick = fecharModal;
+    $("#formTurnoModal").onsubmit = async ev => {
+      ev.preventDefault();
+      try { await iniciarTurno(ev.target.notas.value.trim()); fecharModal(); atualizarCartaoTurno(); carregarPainel(); }
+      catch (e) { toast(e.message, "erro"); }
+    };
+    return;
+  }
+  let info;
+  try { info = await api("GET", "/api/turnos/atual/resumo"); } catch (e) { toast(e.message, "erro"); return; }
+  const s = info.resumo;
+  const envios = info.envios_automaticos.length
+    ? `<p class="subtil">Ao terminar, são enviados automaticamente:</p><ul style="margin:.2rem 0 1rem; padding-left:1.2rem">${info.envios_automaticos.map(m => `<li><b>${esc(m.nome)}</b> para ${esc(m.destinatarios)}</li>`).join("")}</ul>`
+    : "";
+  abrirModal("Terminar turno", `
+    <form id="formTerminar">
+      <p style="margin-top:0">${esc(estado.eu.nome)}, turno das ${esc(fmtHora(info.turno.inicio))} às ${hm(new Date())} (${duracao(info.turno.inicio)}).</p>
+      <div class="resumo-turno">
+        <div><span class="num">${s.total_abertos}</span><small>registos abertos</small></div>
+        <div><span class="num">${s.fechados}</span><small>saídas e regressos</small></div>
+        <div><span class="num">${s.em_curso_agora}</span><small>ainda em curso</small></div>
+      </div>
+      ${s.em_curso_agora ? `<div class="aviso" style="margin-bottom:1rem">Os registos em curso continuam visíveis para o próximo turno. Mencione-os nas notas, se necessário.</div>` : ""}
+      ${envios}
+      <label class="campo">Notas de passagem de turno <small>o próximo vigilante vê estas notas ao iniciar</small>
+        <textarea name="notas" rows="3" data-foco placeholder="ex.: visitante da ACME volta às 9h; portão 2 avariado"></textarea></label>
+      <div class="linha-acoes">
+        <button type="button" class="btn grande" data-cancelar>Continuar no turno</button>
+        <button class="btn sinal grande">Terminar turno e sair</button>
+      </div>
+    </form>`, { cor: "var(--sinal)" });
+  $("#formTerminar [data-cancelar]").onclick = fecharModal;
+  $("#formTerminar").onsubmit = async ev => {
+    ev.preventDefault();
+    const botao = $("button:not([data-cancelar])", ev.target);
+    botao.disabled = true; botao.textContent = "A terminar…";
+    try {
+      const r = await api("POST", "/api/turnos/terminar", { notas: ev.target.notas.value.trim() || null });
+      await api("POST", "/api/logout", {});
+      estado.eu = null;
+      mostrarEcra("ecraEntrar");
+      const linhas = r.envios.map(e => e.ok ? `<li>${esc(e.modelo)}: enviado para ${esc(e.destinatarios.join(", "))}</li>` : `<li style="color:var(--perigo)">${esc(e.modelo)}: não enviado. ${esc(e.erro)}</li>`).join("");
+      abrirModal("Turno terminado", `
+        <p style="margin-top:0">Turno das ${esc(fmtHora(r.turno.inicio))} às ${esc(fmtHora(r.turno.fim))}: ${r.resumo.total_abertos} registos abertos e ${r.resumo.fechados} saídas e regressos.</p>
+        ${linhas ? `<ul style="padding-left:1.2rem">${linhas}</ul>` : ""}
+        <div class="linha-acoes"><button class="btn primario" data-cancelar>Fechar</button></div>`, { estreita: true, cor: "var(--presenca)" });
+      $("#modalCorpo [data-cancelar]").onclick = () => { fecharModal(); $("#formEntrar").numero.focus(); };
+    } catch (e) { toast(e.message, "erro"); botao.disabled = false; botao.textContent = "Terminar turno e sair"; }
+  };
+}
+
+function abrirMudarPassword() {
+  abrirModal("Mudar palavra-passe", `
+    <form id="formMudarPw" autocomplete="off">
+      <label class="campo">Palavra-passe atual <input type="password" name="atual" required data-foco></label>
+      <label class="campo" style="margin-top:.9rem">Nova palavra-passe <small>mínimo 6 caracteres</small><input type="password" name="nova" minlength="6" required autocomplete="new-password"></label>
+      <label class="campo" style="margin-top:.9rem">Repetir a nova palavra-passe <input type="password" name="repetir" minlength="6" required autocomplete="new-password"></label>
+      <div class="linha-acoes"><button type="button" class="btn" data-cancelar>Cancelar</button><button class="btn primario">Guardar palavra-passe</button></div>
+    </form>`, { estreita: true });
+  $("#formMudarPw [data-cancelar]").onclick = fecharModal;
+  $("#formMudarPw").onsubmit = async ev => {
+    ev.preventDefault();
+    const f = ev.target;
+    if (f.nova.value !== f.repetir.value) { toast("As palavras-passe novas não coincidem.", "erro"); return; }
+    try { await api("PUT", "/api/eu/password", { atual: f.atual.value, nova: f.nova.value }); toast("Palavra-passe alterada.", "ok"); fecharModal(); }
+    catch (e) { toast(e.message, "erro"); }
+  };
+}
+
+async function sair() {
+  try { await api("POST", "/api/logout", {}); } catch (e) { /* ignora */ }
+  estado.eu = null;
+  sessionStorage.removeItem("semTurno");
+  mostrarEcra("ecraEntrar");
+  $("#formEntrar").reset();
+  $("#formEntrar").numero.focus();
+}
+
+/* ================================================================= filtros */
+function filtrosDoFormulario(form) {
+  const f = {};
+  for (const n of ["q", "nome", "sala", "matricula", "data_inicio", "data_fim", "estado", "turno_id"]) {
+    const el = form.elements[n];
+    if (el && el.value.trim()) f[n] = el.value.trim();
+  }
+  if (form.elements.tipos) { if (form.elements.tipos.value) f.tipos = form.elements.tipos.value; }
+  else {
+    const marcados = $$('input[name="tipo"]:checked', form).map(i => i.value);
+    if (marcados.length && marcados.length < Object.keys(TIPOS).length) f.tipos = marcados.join(",");
+    if (!marcados.length) f.tipos = "nenhum";
+  }
+  if (f.estado === "todos") delete f.estado;
+  return f;
+}
+function query(f, extra = {}) {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries({ ...f, ...extra })) if (v !== undefined && v !== null && v !== "") p.set(k, v);
+  return p.toString();
+}
+function aplicarPeriodo(form, nome, grupo) {
+  if (nome === "turno") {
+    if (!estado.eu.turno) { toast("Não tem nenhum turno iniciado.", "erro"); return false; }
+    form.elements.turno_id.value = estado.eu.turno.id;
+    form.elements.data_inicio.value = form.elements.data_fim.value = "";
+  } else {
+    const p = periodo(nome);
+    form.elements.turno_id.value = "";
+    form.elements.data_inicio.value = p.data_inicio;
+    form.elements.data_fim.value = p.data_fim;
+  }
+  if (grupo) $$("button", grupo).forEach(b => b.classList.toggle("ativo", b.dataset.periodo === nome));
+  return true;
+}
+
+/* =============================================================== histórico */
+async function carregarHistorico() {
+  const f = filtrosDoFormulario($("#formHistorico"));
+  const { pagina, limite } = estado.historico;
+  $("#corpoHistorico").innerHTML = `<tr><td colspan="11" class="subtil">A carregar…</td></tr>`;
+  try {
+    const d = await api("GET", `/api/registos?${query(f, { limite, offset: pagina * limite })}`);
+    estado.historico.total = d.total;
+    $("#resumoHistorico").innerHTML = `<b>${d.total}</b> registo(s). ${esc(d.descricao)}.`;
+    $("#corpoHistorico").innerHTML = d.itens.length ? d.itens.map(linhaHistorico).join("")
+      : `<tr><td colspan="11"><div class="livro-vazio"><b>Sem resultados</b>Alargue o intervalo de datas ou limpe os filtros.</div></td></tr>`;
+    renderPaginacao();
+  } catch (e) { $("#corpoHistorico").innerHTML = `<tr><td colspan="11" class="subtil">${esc(e.message)}</td></tr>`; }
+}
+
+function linhaHistorico(r) {
+  const t = TIPOS[r.tipo];
+  let m = "";
+  if (r.tipo === "viatura") m = mat(r.matricula);
+  if (r.tipo === "troca") m = `<div>${mat(r.matricula)}</div><div style="margin-top:.25rem">${mat(r.matricula_pessoal)}</div>`;
+  if (r.tipo === "chave") m = chaveMini(r.chave);
+  const sala = r.tipo === "viatura" ? r.destino : r.departamento;
+  const vig = r.fechado_por_nome && r.fechado_por_nome !== r.registado_por ? `${esc(r.registado_por || "—")}<br><span class="mini">baixa: ${esc(r.fechado_por_nome)}</span>` : esc(r.registado_por || "—");
+  return `<tr>
+    <td>${badgeEstado(r)}</td>
+    <td><span class="tipo-tag" style="--cor:${t.cor}">${esc(t.curto)}</span></td>
+    <td style="min-width:130px"><b>${esc(r.nome)}</b></td>
+    <td>${esc(sala || "")}</td>
+    <td>${m}</td>
+    <td class="det">${detalheTexto(r, { semSala: true })}</td>
+    <td class="num" style="white-space:nowrap">${fmtDH(r.hora_inicio)}</td>
+    <td class="num" style="white-space:nowrap">${fmtDH(r.hora_fim)}</td>
+    <td class="num" style="white-space:nowrap">${duracao(r.hora_inicio, r.hora_fim)}</td>
+    <td>${vig}</td>
+    <td class="acoes">
+      ${r.hora_fim ? "" : `<button class="btn peq" data-fechar="${r.id}">${esc(t.acaoFechar)}</button>`}
+      <button class="btn icone" title="Imprimir talão" aria-label="Imprimir talão" data-talao="${r.id}">${ICONES.talao}</button>
+      ${ehAdmin() ? `<button class="btn icone" title="Editar" aria-label="Editar" data-editar="${r.id}">${ICONES.editar}</button>` : ""}
+    </td></tr>`;
+}
+
+function renderPaginacao() {
+  const { pagina, limite, total } = estado.historico;
+  const n = Math.max(1, Math.ceil(total / limite));
+  $("#paginacao").innerHTML = n <= 1 ? "" : `
+    <button class="btn" data-pag="${pagina - 1}" ${pagina === 0 ? "disabled" : ""}>Anterior</button>
+    <span class="subtil">Página ${pagina + 1} de ${n}</span>
+    <button class="btn" data-pag="${pagina + 1}" ${pagina >= n - 1 ? "disabled" : ""}>Seguinte</button>`;
+}
+
+/* ===================================================== exportação / e-mail */
+const imprimir = (f, formato) => window.open(`/imprimir?${query(f, { formato })}`, "_blank");
+const descarregar = (f, tipo) => (window.location.href = `/api/exportar/${tipo}?${query(f)}`);
+function filtrosParaCorpo(f) {
+  return {
+    q: f.q || null, nome: f.nome || null, sala: f.sala || null, matricula: f.matricula || null,
+    data_inicio: f.data_inicio || null, data_fim: f.data_fim || null, turno_id: f.turno_id ? Number(f.turno_id) : null,
+    estado: f.estado || "todos", tipos: f.tipos ? f.tipos.split(",") : [],
+  };
+}
+
+async function enviarEmailPersonalizado(f, form) {
+  const corpo = {
+    filtros: filtrosParaCorpo(f),
+    destinatarios: form.destinatarios.value.trim() ? [form.destinatarios.value.trim()] : [],
+    assunto: form.assunto.value.trim() || null, mensagem: form.mensagem.value.trim() || null,
+    incluir_tabela: form.incluir_tabela.checked, anexo_csv: form.anexo_csv.checked, anexo_pdf: form.anexo_pdf.checked,
+  };
+  const botao = $('button[type="submit"]', form);
+  const texto = botao.textContent;
+  botao.disabled = true; botao.textContent = "A enviar…";
+  try {
+    const r = await api("POST", "/api/email/enviar", corpo);
+    toast(`E-mail enviado para ${r.enviados_para.join(", ")} (${r.registos} registos).`, "ok");
+    return true;
+  } catch (e) { toast(e.message, "erro"); return false; }
+  finally { botao.disabled = false; botao.textContent = texto; }
+}
+
+function abrirEmailHistorico() {
+  const f = filtrosDoFormulario($("#formHistorico"));
+  abrirModal("Enviar resultados por e-mail", `
+    <p class="pre-vis" style="margin-top:0">${$("#resumoHistorico").innerHTML}</p>
+    <form id="formEmailModal" autocomplete="off">
+      <label class="campo">Destinatários <small>separados por vírgula</small><input type="text" name="destinatarios" value="${esc(estado.destinatariosPadrao || "")}" data-foco></label>
+      <label class="campo" style="margin-top:.9rem">Assunto <small>opcional</small><input type="text" name="assunto"></label>
+      <label class="campo" style="margin-top:.9rem">Mensagem <small>opcional</small><textarea name="mensagem" rows="2"></textarea></label>
+      <div style="margin-top:.6rem">
+        <label class="check"><input type="checkbox" name="incluir_tabela" checked> Tabela no corpo do e-mail</label>
+        <label class="check"><input type="checkbox" name="anexo_csv" checked> Anexar CSV</label>
+        <label class="check"><input type="checkbox" name="anexo_pdf"> Anexar PDF</label>
+      </div>
+      <div class="linha-acoes"><button type="button" class="btn" data-cancelar>Cancelar</button><button type="submit" class="btn primario grande">Enviar e-mail</button></div>
+    </form>`);
+  $("#formEmailModal [data-cancelar]").onclick = fecharModal;
+  $("#formEmailModal").onsubmit = async ev => { ev.preventDefault(); if (await enviarEmailPersonalizado(f, ev.target)) fecharModal(); };
+}
+
+const PERIODOS = { turno: "Movimentos do seu turno", hoje: "Movimentos de hoje", ontem: "Movimentos de ontem", "7dias": "Últimos 7 dias", mes: "Este mês", mes_anterior: "Mês anterior" };
+function descreverModelo(m) {
+  const tipos = m.tipos ? m.tipos.split(",").map(t => TIPOS[t].curto.toLowerCase()).join(", ") : "todos os tipos";
+  const estadoTxt = m.estado === "ativos" ? ", só em curso" : m.estado === "concluidos" ? ", só concluídos" : "";
+  const formato = [m.incluir_tabela ? "tabela" : null, m.anexo_csv ? "CSV" : null, m.anexo_pdf ? "PDF" : null].filter(Boolean).join(" + ");
+  return `${PERIODOS[m.periodo]}: ${tipos}${estadoTxt}${m.sala ? `, sala ${esc(m.sala)}` : ""}. Para ${esc(m.destinatarios)} (${formato}).`;
+}
+
+async function carregarModelosVigilante() {
+  try {
+    const lista = (await api("GET", "/api/modelos")).filter(m => m.ativo === undefined || m.ativo);
+    estado.modelos = lista;
+    $("#listaModelosVigilante").innerHTML = lista.length ? lista.map(m => `
+      <div class="envio"><div><b>${esc(m.nome)}</b><div class="subtil">${descreverModelo(m)}</div></div>
+      <button class="btn primario" data-enviar-modelo="${m.id}">Enviar agora</button></div>`).join("")
+      : `<p class="subtil" style="margin:0">Ainda não há envios preparados.${ehAdmin() ? " Crie-os em Administração, Envios por e-mail." : " Peça à administração para os configurar."}</p>`;
+  } catch (e) { $("#listaModelosVigilante").innerHTML = `<p class="subtil">${esc(e.message)}</p>`; }
+}
+
+async function enviarModelo(id, botao) {
+  const m = estado.modelos.find(x => x.id === id);
+  if (m && m.periodo === "turno" && !estado.eu.turno) toast("Sem turno iniciado: são enviados os movimentos de hoje.");
+  botao.disabled = true; const texto = botao.textContent; botao.textContent = "A enviar…";
+  try { const r = await api("POST", `/api/modelos/${id}/enviar`); toast(`Enviado para ${r.enviados_para.join(", ")} (${r.registos} registos).`, "ok"); }
+  catch (e) { toast(e.message, "erro"); }
+  finally { botao.disabled = false; botao.textContent = texto; }
+}
+
+let temporizadorPrevis = null;
+function atualizarPrevisualizacao() {
+  clearTimeout(temporizadorPrevis);
+  temporizadorPrevis = setTimeout(async () => {
+    const f = filtrosDoFormulario($("#formExportar"));
+    if (f.tipos === "nenhum") { $("#previsExp").textContent = "Escolha pelo menos um tipo de registo."; return; }
+    try {
+      const d = await api("GET", `/api/registos?${query(f, { limite: 1 })}`);
+      $("#previsExp").innerHTML = `<b>${d.total}</b> registo(s) incluídos. ${esc(d.descricao)}.`;
+    } catch (e) { $("#previsExp").textContent = e.message; }
+  }, 250);
+}
+function filtrosExportacao() {
+  const f = filtrosDoFormulario($("#formExportar"));
+  if (f.tipos === "nenhum") { toast("Escolha pelo menos um tipo de registo.", "erro"); return null; }
+  return f;
+}
+
+/* =========================================================== administração */
+function mudarSubAdmin(nome) {
+  $$("#subAdmin button").forEach(b => b.classList.toggle("ativo", b.dataset.sub === nome));
+  $$("#vista-admin .sub-vista").forEach(s => s.classList.toggle("ativa", s.id === `sub-${nome}`));
+  ({ utilizadores: carregarUtilizadores, turnos: carregarTurnos, envios: carregarEnvios, smtp: carregarDefinicoes, frota: carregarViaturas, chaves: carregarChavesAdmin })[nome]();
+}
+
+async function carregarUtilizadores() {
+  try {
+    const lista = await api("GET", "/api/utilizadores");
+    $("#corpoUtilizadores").innerHTML = lista.map(u => `<tr>
+      <td class="num" style="font-size:1.1rem; font-weight:600">${esc(u.numero)}</td>
+      <td><b>${esc(u.nome)}</b>${u.mudar_password ? '<span class="etiqueta auto">Palavra-passe por definir</span>' : ""}</td>
+      <td>${u.perfil === "admin" ? "Administração" : "Vigilante"}</td>
+      <td>${u.ativo ? '<span class="estado curso">Ativa</span>' : '<span class="estado fim">Desativada</span>'}</td>
+      <td>${u.turno_aberto ? `Em turno desde ${esc(fmtHora(u.turno_aberto))}` : '<span class="subtil">—</span>'}</td>
+      <td class="num">${u.ultimo_login ? fmtDH(u.ultimo_login) : '<span class="subtil">nunca</span>'}</td>
+      <td class="acoes"><button class="btn peq" data-editar-utilizador='${esc(JSON.stringify(u))}'>Editar</button></td></tr>`).join("");
+  } catch (e) { toast(e.message, "erro"); }
+}
+
+function abrirFormUtilizador(u = null) {
+  abrirModal(u ? `Editar ${esc(u.nome)}` : "Adicionar vigilante", `
+    <form id="formUtilizador" autocomplete="off">
+      <div class="grelha-form">
+        <label class="campo">Número de vigilante <span class="req">*</span><input type="text" name="numero" required value="${esc(u ? u.numero : "")}" data-foco></label>
+        <label class="campo">Perfil
+          <select name="perfil"><option value="vigilante">Vigilante</option><option value="admin" ${u && u.perfil === "admin" ? "selected" : ""}>Administração</option></select>
+        </label>
+        <label class="campo largo">Nome completo <span class="req">*</span><input type="text" name="nome" required value="${esc(u ? u.nome : "")}"></label>
+        <label class="campo largo">${u ? "Nova palavra-passe <small>deixe vazio para manter a atual</small>" : 'Palavra-passe inicial <span class="req">*</span> <small>o vigilante tem de a mudar no primeiro acesso</small>'}
+          <input type="text" name="password" minlength="6" ${u ? "" : "required"} autocomplete="off"></label>
+        <label class="check largo"><input type="checkbox" name="ativo" ${!u || u.ativo ? "checked" : ""}> Conta ativa (pode iniciar sessão)</label>
+      </div>
+      <div class="linha-acoes"><button type="button" class="btn" data-cancelar>Cancelar</button><button class="btn primario">${u ? "Guardar alterações" : "Adicionar vigilante"}</button></div>
+    </form>`);
+  $("#formUtilizador [data-cancelar]").onclick = fecharModal;
+  $("#formUtilizador").onsubmit = async ev => {
+    ev.preventDefault();
+    const f = ev.target;
+    const corpo = { numero: f.numero.value.trim(), nome: f.nome.value.trim(), perfil: f.perfil.value, ativo: f.ativo.checked, password: f.password.value || null };
+    try {
+      if (u) await api("PUT", `/api/utilizadores/${u.id}`, corpo); else await api("POST", "/api/utilizadores", corpo);
+      toast(u ? "Conta atualizada." : `Vigilante ${corpo.numero} adicionado.`, "ok");
+      fecharModal(); carregarUtilizadores();
+    } catch (e) { toast(e.message, "erro"); }
+  };
+}
+
+async function carregarTurnos() {
+  try {
+    const lista = await api("GET", "/api/turnos?limite=100");
+    $("#corpoTurnos").innerHTML = lista.length ? lista.map(t => `<tr>
+      <td class="num">${t.id}</td>
+      <td><b>${esc(t.vigilante)}</b> <span class="mini">n.º ${esc(t.numero)}</span></td>
+      <td class="num">${fmtDH(t.inicio)}</td>
+      <td class="num">${t.fim ? fmtDH(t.fim) : '<span class="estado curso">Em turno</span>'}</td>
+      <td class="num">${duracao(t.inicio, t.fim)}</td>
+      <td class="num">${t.registos}</td>
+      <td class="det">${esc(t.notas_fim || "")}</td>
+      <td class="acoes">
+        <button class="btn peq" data-ver-turno="${t.id}">Ver registos</button>
+        ${t.fim ? "" : `<button class="btn peq sinal" data-terminar-turno="${t.id}">Terminar</button>`}
+      </td></tr>`).join("") : `<tr><td colspan="8" class="subtil">Ainda não há turnos.</td></tr>`;
+  } catch (e) { toast(e.message, "erro"); }
+}
+
+async function carregarEnvios() {
+  try {
+    const [modelos, log] = await Promise.all([api("GET", "/api/modelos"), api("GET", "/api/envios?limite=30")]);
+    $("#listaModelosAdmin").innerHTML = modelos.length ? modelos.map(m => `
+      <div class="envio"><div>
+        <b>${esc(m.nome)}</b>
+        ${m.ao_fechar_turno ? '<span class="etiqueta auto">Automático no fim do turno</span>' : ""}
+        ${m.disponivel_vigilantes ? '<span class="etiqueta">Vigilantes podem enviar</span>' : ""}
+        ${m.ativo ? "" : '<span class="etiqueta off">Desativado</span>'}
+        <div class="subtil">${descreverModelo(m)}</div></div>
+        <button class="btn" data-editar-modelo='${esc(JSON.stringify(m))}'>Editar</button></div>`).join("")
+      : `<p class="subtil" style="margin:0">Crie o primeiro envio, por exemplo "Relatório de fim de turno" para a direção, enviado automaticamente.</p>`;
+    $("#corpoEnviosLog").innerHTML = log.length ? log.map(e => `<tr>
+      <td class="num" style="white-space:nowrap">${fmtDH(e.quando)}</td><td>${esc(e.descricao || "")}</td><td>${esc(e.utilizador || "—")}</td>
+      <td>${esc(e.destinatarios || "")}</td><td class="num">${e.registos ?? ""}</td>
+      <td>${e.sucesso ? '<span class="estado curso">Enviado</span>' : `<span class="estado" style="color:var(--perigo)">Falhou</span><div class="mini">${esc(e.erro || "")}</div>`}</td></tr>`).join("")
+      : `<tr><td colspan="6" class="subtil">Ainda não foram enviados e-mails.</td></tr>`;
+  } catch (e) { toast(e.message, "erro"); }
+}
+
+function abrirFormModelo(m = null) {
+  const tipos = m && m.tipos ? m.tipos.split(",") : [];
+  const marc = (cond) => (cond ? "checked" : "");
+  abrirModal(m ? "Editar envio" : "Novo envio por e-mail", `
+    <form id="formModelo" autocomplete="off">
+      <div class="grelha-form">
+        <label class="campo largo">Nome do envio <span class="req">*</span><input type="text" name="nome" required value="${esc(m ? m.nome : "")}" placeholder="ex.: Relatório de fim de turno" data-foco></label>
+        <label class="campo">Período
+          <select name="periodo">${Object.entries(PERIODOS).map(([k, v]) => `<option value="${k}" ${m && m.periodo === k ? "selected" : ""}>${v}</option>`).join("")}</select>
+        </label>
+        <label class="campo">Estado
+          <select name="estado"><option value="todos">Todos</option><option value="ativos" ${m && m.estado === "ativos" ? "selected" : ""}>Só em curso</option><option value="concluidos" ${m && m.estado === "concluidos" ? "selected" : ""}>Só concluídos</option></select>
+        </label>
+        <div class="largo"><div class="campo">Tipos de registo <small>nenhum marcado = todos</small></div>
+          ${Object.entries(TIPOS).map(([k, t]) => `<label class="check" style="display:inline-flex; margin-right:1.2rem"><input type="checkbox" name="tipo" value="${k}" ${marc(tipos.includes(k))}> ${esc(t.curto)}</label>`).join("")}
+        </div>
+        <label class="campo">Sala ou departamento <small>opcional</small><input type="text" name="sala" list="dl-departamento" value="${esc(m && m.sala ? m.sala : "")}"></label>
+        <label class="campo">Assunto <small>opcional</small><input type="text" name="assunto" value="${esc(m && m.assunto ? m.assunto : "")}"></label>
+        <label class="campo largo">Destinatários <span class="req">*</span> <small>separados por vírgula</small><input type="text" name="destinatarios" required value="${esc(m ? m.destinatarios : "")}"></label>
+        <div><div class="campo">Formato</div>
+          <label class="check"><input type="checkbox" name="incluir_tabela" ${marc(!m || m.incluir_tabela)}> Tabela no corpo</label>
+          <label class="check"><input type="checkbox" name="anexo_csv" ${marc(!m || m.anexo_csv)}> Anexo CSV</label>
+          <label class="check"><input type="checkbox" name="anexo_pdf" ${marc(m && m.anexo_pdf)}> Anexo PDF</label>
+        </div>
+        <div><div class="campo">Quando</div>
+          <label class="check"><input type="checkbox" name="ao_fechar_turno" ${marc(m && m.ao_fechar_turno)}> Enviar automaticamente no fim de cada turno</label>
+          <label class="check"><input type="checkbox" name="disponivel_vigilantes" ${marc(!m || m.disponivel_vigilantes)}> Vigilantes podem enviar manualmente</label>
+          <label class="check"><input type="checkbox" name="ativo" ${marc(!m || m.ativo)}> Ativo</label>
+        </div>
+      </div>
+      <div class="linha-acoes">
+        ${m ? '<button type="button" class="btn perigo esq" id="btnApagarModelo">Apagar envio</button>' : ""}
+        <button type="button" class="btn" data-cancelar>Cancelar</button><button class="btn primario">${m ? "Guardar envio" : "Criar envio"}</button>
+      </div>
+    </form>`);
+  $("#formModelo [data-cancelar]").onclick = fecharModal;
+  if (m) $("#btnApagarModelo").onclick = async () => {
+    if (!confirm(`Apagar o envio "${m.nome}"?`)) return;
+    try { await api("DELETE", `/api/modelos/${m.id}`); toast("Envio apagado.", "ok"); fecharModal(); carregarEnvios(); } catch (e) { toast(e.message, "erro"); }
+  };
+  $("#formModelo").onsubmit = async ev => {
+    ev.preventDefault();
+    const f = ev.target;
+    const corpo = {
+      nome: f.nome.value.trim(), periodo: f.periodo.value, estado: f.estado.value,
+      tipos: $$('input[name="tipo"]:checked', f).map(i => i.value), sala: f.sala.value.trim() || null,
+      assunto: f.assunto.value.trim() || null, destinatarios: f.destinatarios.value.trim(),
+      incluir_tabela: f.incluir_tabela.checked, anexo_csv: f.anexo_csv.checked, anexo_pdf: f.anexo_pdf.checked,
+      ao_fechar_turno: f.ao_fechar_turno.checked, disponivel_vigilantes: f.disponivel_vigilantes.checked, ativo: f.ativo.checked,
+    };
+    try {
+      if (m) await api("PUT", `/api/modelos/${m.id}`, corpo); else await api("POST", "/api/modelos", corpo);
+      toast(m ? "Envio guardado." : "Envio criado.", "ok"); fecharModal(); carregarEnvios();
+    } catch (e) { toast(e.message, "erro"); }
+  };
+}
+
+async function carregarDefinicoes() {
+  try {
+    const cfg = await api("GET", "/api/definicoes");
+    const form = $("#formDefinicoes");
+    for (const [k, v] of Object.entries(cfg)) {
+      const el = form.elements[k];
+      if (!el) continue;
+      if (el.type === "checkbox") el.checked = !!v; else el.value = v ?? "";
+    }
+  } catch (e) { toast(e.message, "erro"); }
+}
+
+async function carregarViaturas() {
+  try {
+    const lista = await api("GET", "/api/viaturas");
+    $("#corpoViaturas").innerHTML = lista.length ? lista.map(v => `<tr>
+      <td>${mat(v.matricula)}</td><td>${esc(v.modelo || "")}</td><td class="num">${v.km_atual ?? ""}</td>
+      <td>${!v.ativa ? '<span class="estado fim">Inativa</span>' : v.fora_com ? `<span class="estado curso">Fora, com ${esc(v.fora_com)}</span>` : '<span class="estado fim">No parque</span>'}</td>
+      <td class="acoes"><button class="btn peq" data-viatura-editar='${esc(JSON.stringify(v))}'>Editar</button>
+        <button class="btn peq perigo" data-viatura-apagar="${esc(v.matricula)}">Remover</button></td></tr>`).join("")
+      : `<tr><td colspan="5" class="subtil">Ainda sem viaturas.</td></tr>`;
+  } catch (e) { toast(e.message, "erro"); }
+}
+
+/* ================================================================= chaves */
+const filtroChaves = { estado: "", q: "" };
+let quadro = [];
+
+async function carregarChaves() {
+  try {
+    const [lista, mov] = await Promise.all([api("GET", "/api/chaves"), api("GET", "/api/registos?tipos=chave&limite=15")]);
+    quadro = lista;
+    renderQuadro();
+    $("#corpoMovChaves").innerHTML = mov.itens.length ? mov.itens.map(r => `<tr>
+      <td>${chaveMini(r.chave)}</td><td>${esc(r.departamento || "")}</td>
+      <td><b>${esc(r.nome)}</b>${r.empresa ? `<div class="mini">${esc(r.empresa)}</div>` : ""}</td>
+      <td class="num">${fmtDH(r.hora_inicio)}</td>
+      <td class="num">${r.hora_fim ? fmtDH(r.hora_fim) : '<span class="estado curso" style="color:var(--chave)">Por devolver</span>'}</td>
+      <td class="num">${duracao(r.hora_inicio, r.hora_fim)}</td>
+      <td>${esc(r.registado_por || "—")}${r.fechado_por_nome && r.fechado_por_nome !== r.registado_por ? `<div class="mini">devolução: ${esc(r.fechado_por_nome)}</div>` : ""}</td></tr>`).join("")
+      : `<tr><td colspan="7" class="subtil">Ainda não há movimentos de chaves.</td></tr>`;
+  } catch (e) { if (e.status !== 401) toast(e.message, "erro"); }
+}
+
+function renderQuadro() {
+  const termos = filtroChaves.q.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/\s+/).filter(Boolean);
+  const visiveis = quadro.filter(c => c.ativa || ehAdmin());
+  const entregues = visiveis.filter(c => c.registo_id).length;
+  $("#contadorChaves").textContent = visiveis.length ? `${entregues} de ${visiveis.length} entregues` : "";
+  const lista = visiveis.filter(c => {
+    if (filtroChaves.estado === "quadro" && c.registo_id) return false;
+    if (filtroChaves.estado === "entregue" && !c.registo_id) return false;
+    const txt = [c.codigo, c.sala, c.descricao, c.entregue_a, c.entidade].filter(Boolean).join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    return termos.every(t => txt.includes(t));
+  });
+  if (!visiveis.length) {
+    $("#quadroChaves").innerHTML = `<div class="livro-vazio" style="grid-column:1/-1"><b>O quadro de chaves está vazio</b>
+      Use "Entregar chave" e a chave entra no quadro automaticamente.${ehAdmin() ? " Também pode adicionar todas as chaves em Administração, Chaves." : ""}</div>`;
+    return;
+  }
+  $("#quadroChaves").innerHTML = lista.length ? lista.map(c => `
+    <button class="etiqueta-chave ${c.registo_id ? "entregue" : ""} ${c.ativa ? "" : "inativa"}" data-chave='${esc(JSON.stringify(c))}'
+      aria-label="Chave ${esc(c.codigo)}${c.sala ? `, ${esc(c.sala)}` : ""}${c.registo_id ? `, entregue a ${esc(c.entregue_a)}` : ", no quadro"}">
+      <span class="codigo">${esc(c.codigo)}</span>
+      <span class="sala">${esc(c.sala || c.descricao || "")}</span>
+      <span class="situacao">${!c.ativa ? "Desativada" : c.registo_id ? `<b>${esc(c.entregue_a)}</b>há ${duracao(c.desde)}` : "No quadro"}</span>
+    </button>`).join("")
+    : `<div class="livro-vazio" style="grid-column:1/-1"><b>Sem resultados</b>Nenhuma chave corresponde à pesquisa.</div>`;
+}
+
+function acaoChave(c) {
+  if (!c.ativa) { toast(`A chave ${c.codigo} está desativada.`, "erro"); return; }
+  if (!c.registo_id) { abrirFormulario("chave", null, { chave: c.codigo, departamento: c.sala || "" }); return; }
+  abrirModal(`Devolução da chave ${esc(c.codigo)}`, `
+    <p style="margin-top:0">${chaveMini(c.codigo)} ${esc(c.sala || "")}</p>
+    <p>Entregue a <b>${esc(c.entregue_a)}</b>${c.entidade ? ` (${esc(c.entidade)})` : ""} às ${esc(fmtHora(c.desde))}, há ${duracao(c.desde)}${c.entregue_por ? `, por ${esc(c.entregue_por)}` : ""}.</p>
+    <div class="linha-acoes">
+      <button class="btn" data-cancelar>Cancelar</button>
+      <button class="btn saida grande" id="btnDevolver">${ICONES.certo}Registar devolução</button>
+    </div>`, { estreita: true, cor: "var(--chave)" });
+  $("#modalCorpo [data-cancelar]").onclick = fecharModal;
+  $("#btnDevolver").onclick = async () => {
+    try {
+      await api("POST", `/api/registos/${c.registo_id}/fechar`, {});
+      toast(`Chave ${c.codigo} devolvida por ${c.entregue_a}.`, "ok");
+      fecharModal(); atualizarTudo();
+    } catch (e) { toast(e.message, "erro"); }
+  };
+}
+
+async function carregarChavesAdmin() {
+  try {
+    const lista = await api("GET", "/api/chaves");
+    $("#corpoChavesAdmin").innerHTML = lista.length ? lista.map(c => `<tr>
+      <td>${chaveMini(c.codigo)}</td><td>${esc(c.sala || "")}</td><td class="det">${esc(c.descricao || "")}</td>
+      <td>${!c.ativa ? '<span class="estado fim">Desativada</span>' : c.registo_id ? `<span class="estado curso" style="color:var(--chave)">Com ${esc(c.entregue_a)}</span>` : '<span class="estado fim">No quadro</span>'}</td>
+      <td class="acoes"><button class="btn peq" data-chave-editar='${esc(JSON.stringify(c))}'>Editar</button>
+        <button class="btn peq perigo" data-chave-apagar="${esc(c.codigo)}">Remover</button></td></tr>`).join("")
+      : `<tr><td colspan="5" class="subtil">Ainda sem chaves. Adicione-as ao lado.</td></tr>`;
+  } catch (e) { toast(e.message, "erro"); }
+}
+
+/* ============================================================= atualização */
+function atualizarTudo() {
+  carregarPainel();
+  carregarSugestoes();
+  if ($("#vista-historico").classList.contains("ativa")) carregarHistorico();
+  if ($("#vista-chaves").classList.contains("ativa")) carregarChaves();
+  if ($("#vista-relatorios").classList.contains("ativa")) atualizarPrevisualizacao();
+}
+
+/* ================================================================= eventos */
+function ligarEventos() {
+  // Entrar
+  $("#formEntrar").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const f = ev.target;
+    $("#erroEntrar").textContent = "";
+    if (!f.numero.value.trim() || !f.password.value) { $("#erroEntrar").textContent = "Indique o número e a palavra-passe."; return; }
+    const botao = $("button", f); botao.disabled = true;
+    try {
+      await api("POST", "/api/login", { numero: f.numero.value.trim(), password: f.password.value });
+      f.reset();
+      await rotear();
+    } catch (e) { $("#erroEntrar").textContent = e.message; f.password.value = ""; f.password.focus(); }
+    botao.disabled = false;
+  });
+
+  $("#formPasswordInicial").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const f = ev.target;
+    $("#erroPassword").textContent = "";
+    if (f.nova.value !== f.repetir.value) { $("#erroPassword").textContent = "As palavras-passe novas não coincidem."; return; }
+    try { await api("PUT", "/api/eu/password", { atual: f.atual.value, nova: f.nova.value }); f.reset(); toast("Palavra-passe guardada.", "ok"); await rotear(); }
+    catch (e) { $("#erroPassword").textContent = e.message; }
+  });
+
+  $("#formIniciarTurno").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    try { await iniciarTurno(ev.target.notas.value.trim()); ev.target.reset(); entrarNaApp(); }
+    catch (e) { toast(e.message, "erro"); }
+  });
+  $("#btnSemTurno").addEventListener("click", () => { sessionStorage.setItem("semTurno", String(estado.eu.id)); entrarNaApp(); });
+  $$("[data-sair]").forEach(b => b.addEventListener("click", sair));
+  $("#btnTerminarTurno").addEventListener("click", abrirTerminarTurno);
+  $("#btnMudarPassword").addEventListener("click", abrirMudarPassword);
+
+  $("#navegacao").addEventListener("click", ev => { const b = ev.target.closest("[data-vista]"); if (b) mudarVista(b.dataset.vista); });
+  $("#subAdmin").addEventListener("click", ev => { const b = ev.target.closest("[data-sub]"); if (b) mudarSubAdmin(b.dataset.sub); });
+
+  // Ações delegadas
+  document.addEventListener("click", async ev => {
+    const el = ev.target.closest("[data-novo],[data-fechar],[data-editar],[data-talao],[data-pag],[data-viatura-editar],[data-viatura-apagar],[data-editar-utilizador],[data-terminar-turno],[data-ver-turno],[data-editar-modelo],[data-enviar-modelo],[data-chave],[data-chave-editar],[data-chave-apagar]");
+    if (!el) return;
+    const d = el.dataset;
+    if (d.novo) abrirFormulario(d.novo);
+    else if (d.fechar) { el.disabled = true; await fecharRegisto(Number(d.fechar)); el.disabled = false; }
+    else if (d.editar) editarRegisto(Number(d.editar));
+    else if (d.talao) imprimirTalao(Number(d.talao));
+    else if (d.pag !== undefined) { estado.historico.pagina = Number(d.pag); carregarHistorico(); }
+    else if (d.editarUtilizador) abrirFormUtilizador(JSON.parse(d.editarUtilizador));
+    else if (d.editarModelo) abrirFormModelo(JSON.parse(d.editarModelo));
+    else if (d.enviarModelo) enviarModelo(Number(d.enviarModelo), el);
+    else if (d.chave) acaoChave(JSON.parse(d.chave));
+    else if (d.chaveEditar) {
+      const c = JSON.parse(d.chaveEditar), f = $("#formChave");
+      f.codigo.value = c.codigo; f.sala.value = c.sala || ""; f.descricao.value = c.descricao || ""; f.ativa.checked = !!c.ativa; f.sala.focus();
+    } else if (d.chaveApagar) {
+      if (!confirm(`Remover a chave ${d.chaveApagar} do quadro? O histórico mantém-se.`)) return;
+      try { await api("DELETE", `/api/chaves/${encodeURIComponent(d.chaveApagar)}`); carregarChavesAdmin(); carregarSugestoes(); } catch (e) { toast(e.message, "erro"); }
+    }
+    else if (d.verTurno) {
+      const f = $("#formHistorico"); f.reset(); f.elements.turno_id.value = d.verTurno;
+      $$("#periodosHist button").forEach(b => b.classList.remove("ativo"));
+      estado.historico.pagina = 0; mudarVista("historico");
+    } else if (d.terminarTurno) {
+      if (!confirm(`Terminar o turno n.º ${d.terminarTurno}? Os envios automáticos de fim de turno serão feitos.`)) return;
+      try { await api("POST", `/api/turnos/${d.terminarTurno}/terminar`, {}); toast("Turno terminado.", "ok"); carregarTurnos(); } catch (e) { toast(e.message, "erro"); }
+    } else if (d.viaturaEditar) {
+      const v = JSON.parse(d.viaturaEditar), f = $("#formViatura");
+      f.matricula.value = v.matricula; f.modelo.value = v.modelo || ""; f.km_atual.value = v.km_atual ?? ""; f.ativa.checked = !!v.ativa; f.modelo.focus();
+    } else if (d.viaturaApagar) {
+      if (!confirm(`Remover ${d.viaturaApagar} da lista da frota? O histórico mantém-se.`)) return;
+      try { await api("DELETE", `/api/viaturas/${encodeURIComponent(d.viaturaApagar)}`); carregarViaturas(); carregarSugestoes(); } catch (e) { toast(e.message, "erro"); }
+    }
+  });
+
+  // Modal e teclado
+  $("#modalFechar").onclick = fecharModal;
+  $("#modal").addEventListener("mousedown", ev => { if (ev.target.id === "modal") fecharModal(); });
+  document.addEventListener("keydown", ev => {
+    const modalAberto = !$("#modal").classList.contains("hidden");
+    if (ev.key === "Escape" && modalAberto) fecharModal();
+    const atalhos = { F1: "funcionario", F2: "viatura", F3: "visitante", F4: "troca" };
+    if (atalhos[ev.key] && !modalAberto && !$("#app").classList.contains("hidden")) { ev.preventDefault(); abrirFormulario(atalhos[ev.key]); }
+  });
+
+  // Painel
+  $("#pesquisaAtivos").addEventListener("input", ev => { estado.filtroAtivos.q = ev.target.value; renderAtivos(); });
+  $("#segAtivos").addEventListener("click", ev => {
+    const b = ev.target.closest("button"); if (!b) return;
+    $$("#segAtivos button").forEach(x => x.classList.toggle("ativo", x === b));
+    estado.filtroAtivos.tipo = b.dataset.tipo; renderAtivos();
+  });
+
+  // Chaves
+  $("#btnEntregarChave").onclick = () => abrirFormulario("chave");
+  $("#pesquisaChaves").addEventListener("input", ev => { filtroChaves.q = ev.target.value; renderQuadro(); });
+  $("#segChaves").addEventListener("click", ev => {
+    const b = ev.target.closest("button"); if (!b) return;
+    $$("#segChaves button").forEach(x => x.classList.toggle("ativo", x === b));
+    filtroChaves.estado = b.dataset.estado; renderQuadro();
+  });
+  $("#formChave").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const f = ev.target;
+    try {
+      await api("PUT", "/api/chaves", { codigo: f.codigo.value.trim(), sala: f.sala.value.trim() || null, descricao: f.descricao.value.trim() || null, ativa: f.ativa.checked });
+      toast(`Chave ${f.codigo.value.trim().toUpperCase()} guardada.`, "ok"); f.reset(); carregarChavesAdmin(); carregarSugestoes();
+    } catch (e) { toast(e.message, "erro"); }
+  });
+  $("#formChavesLote").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const linhas = ev.target.linhas.value.split("\n").map(l => l.trim()).filter(Boolean);
+    let ok = 0; const falhas = [];
+    for (const l of linhas) {
+      const [codigo, ...resto] = l.split(/[;\t]/);
+      try { await api("PUT", "/api/chaves", { codigo: codigo.trim(), sala: resto.join(";").trim() || null, ativa: true }); ok++; }
+      catch (e) { falhas.push(codigo.trim()); }
+    }
+    toast(`${ok} chave(s) adicionadas ao quadro.${falhas.length ? ` Não foi possível adicionar: ${falhas.join(", ")}.` : ""}`, falhas.length ? "erro" : "ok");
+    if (ok) { ev.target.reset(); carregarChavesAdmin(); carregarSugestoes(); }
+  });
+
+  // Histórico
+  const fh = $("#formHistorico");
+  const recarregar = () => { estado.historico.pagina = 0; carregarHistorico(); };
+  fh.addEventListener("submit", ev => { ev.preventDefault(); recarregar(); });
+  fh.addEventListener("reset", () => setTimeout(() => { $$("#periodosHist button").forEach(b => b.classList.remove("ativo")); fh.elements.turno_id.value = ""; recarregar(); }, 0));
+  fh.elements.estado.addEventListener("change", recarregar);
+  fh.elements.tipos.addEventListener("change", recarregar);
+  for (const n of ["data_inicio", "data_fim"]) fh.elements[n].addEventListener("change", () => { fh.elements.turno_id.value = ""; $$("#periodosHist button").forEach(b => b.classList.remove("ativo")); });
+  $("#periodosHist").addEventListener("click", ev => { const b = ev.target.closest("button"); if (b && aplicarPeriodo(fh, b.dataset.periodo, $("#periodosHist"))) recarregar(); });
+  fh.elements.matricula.addEventListener("blur", ev => (ev.target.value = normalizarMatricula(ev.target.value)));
+  $("#hImprimirA4").onclick = () => imprimir(filtrosDoFormulario(fh), "a4");
+  $("#hImprimirTalao").onclick = () => imprimir(filtrosDoFormulario(fh), "talao");
+  $("#hCsv").onclick = () => descarregar(filtrosDoFormulario(fh), "csv");
+  $("#hPdf").onclick = () => descarregar(filtrosDoFormulario(fh), "pdf");
+  $("#hEmail").onclick = abrirEmailHistorico;
+
+  // Relatórios
+  const fe = $("#formExportar");
+  fe.addEventListener("input", atualizarPrevisualizacao);
+  fe.addEventListener("change", ev => {
+    if (ev.target.name === "data_inicio" || ev.target.name === "data_fim") { fe.elements.turno_id.value = ""; $$("#periodosExp button").forEach(b => b.classList.remove("ativo")); }
+    atualizarPrevisualizacao();
+  });
+  $("#periodosExp").addEventListener("click", ev => { const b = ev.target.closest("button"); if (b && aplicarPeriodo(fe, b.dataset.periodo, $("#periodosExp"))) atualizarPrevisualizacao(); });
+  $("#eImprimirA4").onclick = () => { const f = filtrosExportacao(); if (f) imprimir(f, "a4"); };
+  $("#eImprimirTalao").onclick = () => { const f = filtrosExportacao(); if (f) imprimir(f, "talao"); };
+  $("#eCsv").onclick = () => { const f = filtrosExportacao(); if (f) descarregar(f, "csv"); };
+  $("#ePdf").onclick = () => { const f = filtrosExportacao(); if (f) descarregar(f, "pdf"); };
+  $("#formEmail").addEventListener("submit", ev => { ev.preventDefault(); const f = filtrosExportacao(); if (f) enviarEmailPersonalizado(f, ev.target); });
+
+  // Administração
+  $("#btnNovoUtilizador").onclick = () => abrirFormUtilizador();
+  $("#btnNovoModelo").onclick = () => abrirFormModelo();
+  $("#formDefinicoes").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const corpo = {};
+    for (const el of ev.target.elements) if (el.name) corpo[el.name] = el.type === "checkbox" ? el.checked : el.value.trim();
+    try { await api("PUT", "/api/definicoes", corpo); toast("Definições guardadas.", "ok"); carregarInfo(); } catch (e) { toast(e.message, "erro"); }
+  });
+  $("#btnTesteEmail").addEventListener("click", async ev => {
+    const destino = prompt("Enviar um e-mail de teste para:", $("#formDefinicoes").smtp_remetente.value || "");
+    if (!destino) return;
+    ev.target.disabled = true;
+    try { const r = await api("POST", `/api/email/teste?destinatario=${encodeURIComponent(destino)}`); toast(`E-mail de teste enviado para ${r.enviados_para.join(", ")}. Guarde as definições se ainda não o fez.`, "ok"); }
+    catch (e) { toast(e.message, "erro"); }
+    ev.target.disabled = false;
+  });
+  $("#formViatura").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const f = ev.target;
+    try {
+      await api("PUT", "/api/viaturas", { matricula: normalizarMatricula(f.matricula.value), modelo: f.modelo.value.trim() || null,
+        km_atual: f.km_atual.value === "" ? null : parseInt(f.km_atual.value, 10), ativa: f.ativa.checked });
+      toast("Viatura guardada.", "ok"); f.reset(); carregarViaturas(); carregarSugestoes();
+    } catch (e) { toast(e.message, "erro"); }
+  });
+}
+
+async function carregarInfo() {
+  try {
+    estado.info = await api("GET", "/api/info");
+    $$(".js-empresa").forEach(el => (el.textContent = estado.info.empresa));
+    $$(".js-versao").forEach(el => (el.textContent = `v${estado.info.versao}`));
+    document.title = `Portaria, ${estado.info.empresa}`;
+  } catch (e) { /* servidor indisponível: o ecrã de entrada mostra o erro ao tentar entrar */ }
+}
+
+/* ================================================================= arranque */
+document.addEventListener("DOMContentLoaded", async () => {
+  arrumarRotulos();
+  ligarEventos();
+  atualizarRelogio();
+  setInterval(atualizarRelogio, 1000);
+  const fe = $("#formExportar"); const p = periodo("hoje");
+  fe.elements.data_inicio.value = p.data_inicio; fe.elements.data_fim.value = p.data_fim;
+  await carregarInfo();
+  await rotear();
+  setInterval(() => { if (!document.hidden && estado.eu && !$("#app").classList.contains("hidden")) carregarPainel(); }, 15000);
+  setInterval(() => { if (estado.eu) carregarSugestoes(); }, 5 * 60000);
+});

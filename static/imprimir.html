@@ -1,0 +1,69 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Impressão — Portaria</title>
+  <style>
+    @font-face { font-family: "Barlow"; font-weight: 400; src: url(/static/fonts/barlow-latin-400-normal.woff2) format("woff2"); }
+    @font-face { font-family: "Barlow"; font-weight: 600; src: url(/static/fonts/barlow-latin-600-normal.woff2) format("woff2"); }
+    @font-face { font-family: "Barlow Condensed"; font-weight: 700; src: url(/static/fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
+    * { box-sizing: border-box; }
+    body { font-family: "Barlow", "Segoe UI", Arial, sans-serif; color: #111; margin: 0; background: #e5e9ee; }
+    .barra-ecra { position: sticky; top: 0; background: #1e4a55; color: #fff; padding: .7rem 1rem; display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
+    .barra-ecra button { font: inherit; font-weight: 600; border: 0; border-radius: 4px; padding: .55rem 1rem; cursor: pointer; }
+    .barra-ecra .principal { background: #fff; color: #1e4a55; }
+    .barra-ecra .sec { background: rgba(255,255,255,.15); color: #fff; }
+    .barra-ecra span { opacity: .85; font-size: .9rem; margin-left: auto; }
+    .folha { background: #fff; margin: 1rem auto; box-shadow: 0 2px 12px rgba(0,0,0,.15); }
+
+    /* ---------- A4 ---------- */
+    .a4 .folha { width: 210mm; min-height: 297mm; padding: 12mm; }
+    .a4 h1 { font-family: "Barlow Condensed", Arial, sans-serif; font-size: 20pt; margin: 0; color: #1e4a55; }
+    .a4 .sub { font-size: 9pt; color: #444; margin: 2px 0; }
+    .a4 table { width: 100%; border-collapse: collapse; margin-top: 4mm; font-size: 8pt; }
+    .a4 th { background: #fff; color: #1b2a30; border-bottom: 2px solid #1b2a30; text-align: left; padding: 3px 4px; font-weight: 600; }
+    .a4 td { border-bottom: 1px solid #ccd5df; padding: 3px 4px; vertical-align: top; }
+    .a4 tr:nth-child(even) td { background: #f3f6f9; }
+    .a4 .curso { color: #1e7b34; font-weight: 700; }
+    .a4 .assinaturas { display: flex; gap: 20mm; margin-top: 14mm; font-size: 9pt; }
+    .a4 .assinaturas div { flex: 1; border-top: 1px solid #333; padding-top: 2mm; text-align: center; }
+
+    /* ---------- Talão (impressora térmica 80 mm; também serve 58 mm) ---------- */
+    .talao .folha { width: 80mm; padding: 3mm; font-family: "Consolas", "Courier New", monospace; font-size: 9pt; }
+    .talao.l58 .folha { width: 58mm; font-size: 8pt; }
+    .talao h1 { font-size: 11pt; text-align: center; margin: 0 0 1mm; }
+    .talao .centro { text-align: center; }
+    .talao .sep { border-top: 1px dashed #000; margin: 2mm 0; }
+    .talao .item { margin-bottom: 2mm; page-break-inside: avoid; }
+    .talao .item b { font-size: 10pt; }
+    .talao .grande { font-size: 14pt; font-weight: 700; text-align: center; margin: 2mm 0; }
+    .talao .linha { display: flex; justify-content: space-between; gap: 2mm; }
+
+    .vazio { color: #666; font-style: italic; padding: 6mm 0; }
+
+    @media print {
+      body { background: #fff; }
+      .barra-ecra { display: none; }
+      .folha { margin: 0; box-shadow: none; }
+      .a4 .folha { width: auto; min-height: 0; padding: 0; }
+      .talao .folha { width: auto; padding: 0; }
+      thead { display: table-header-group; }
+      tr { page-break-inside: avoid; }
+    }
+  </style>
+  <style id="estiloPagina"></style>
+</head>
+<body>
+  <div class="barra-ecra">
+    <button class="principal" onclick="window.print()">Imprimir</button>
+    <button class="sec" id="btnA4">Formato A4</button>
+    <button class="sec" id="btn80">Talão 80 mm</button>
+    <button class="sec" id="btn58">Talão 58 mm</button>
+    <button class="sec" onclick="window.close()">Fechar</button>
+    <span>Escolha a impressora de rede no diálogo de impressão do sistema.</span>
+  </div>
+  <div class="folha" id="folha">A carregar…</div>
+  <script src="/static/js/imprimir.js"></script>
+</body>
+</html>

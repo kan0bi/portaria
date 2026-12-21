@@ -1,0 +1,186 @@
+"""Modelos de dados (validação dos pedidos à API)."""
+from typing import Literal, Optional
+
+from pydantic import BaseModel, Field, field_validator
+
+Tipo = Literal["funcionario", "viatura", "visitante", "troca", "chave"]
+
+TIPOS_LABEL = {
+    "funcionario": "Funcionário",
+    "viatura": "Viatura da frota",
+    "visitante": "Visitante",
+    "troca": "Troca de viatura",
+    "chave": "Chave",
+}
+
+
+def _limpar(valor):
+    if isinstance(valor, str):
+        valor = valor.strip()
+        return valor or None
+    return valor
+
+
+class RegistoBase(BaseModel):
+    nome: Optional[str] = Field(default=None, max_length=150)
+    categoria: Optional[str] = Field(default=None, max_length=40)
+    departamento: Optional[str] = Field(default=None, max_length=120)
+    empresa: Optional[str] = Field(default=None, max_length=150)
+    documento: Optional[str] = Field(default=None, max_length=40)
+    pessoa_visitar: Optional[str] = Field(default=None, max_length=150)
+    matricula: Optional[str] = Field(default=None, max_length=20)
+    modelo: Optional[str] = Field(default=None, max_length=80)
+    matricula_pessoal: Optional[str] = Field(default=None, max_length=20)
+    lugar: Optional[str] = Field(default=None, max_length=30)
+    km_saida: Optional[int] = Field(default=None, ge=0, le=9_999_999)
+    km_entrada: Optional[int] = Field(default=None, ge=0, le=9_999_999)
+    destino: Optional[str] = Field(default=None, max_length=200)
+    chave: Optional[str] = Field(default=None, max_length=30)
+    observacoes: Optional[str] = Field(default=None, max_length=1000)
+
+    @field_validator("*", mode="before")
+    @classmethod
+    def limpar_strings(cls, v):
+        return _limpar(v)
+
+
+class RegistoCriar(RegistoBase):
+    tipo: Tipo
+
+
+class RegistoEditar(RegistoBase):
+    hora_inicio: Optional[str] = None  # "YYYY-MM-DDTHH:MM" ou "YYYY-MM-DD HH:MM:SS"
+    hora_fim: Optional[str] = None
+    reabrir: bool = False  # True = apaga a hora de fim (volta a "em curso")
+
+
+class Fecho(BaseModel):
+    km_entrada: Optional[int] = Field(default=None, ge=0, le=9_999_999)
+    observacoes: Optional[str] = Field(default=None, max_length=1000)
+
+    @field_validator("observacoes", mode="before")
+    @classmethod
+    def limpar(cls, v):
+        return _limpar(v)
+
+
+class Filtros(BaseModel):
+    q: Optional[str] = None                 # pesquisa global
+    tipos: list[Tipo] = []                  # vazio = todos
+    estado: Literal["todos", "ativos", "concluidos"] = "todos"
+    nome: Optional[str] = None
+    sala: Optional[str] = None              # sala / departamento
+    matricula: Optional[str] = None         # empresa ou pessoal
+    data_inicio: Optional[str] = None       # YYYY-MM-DD
+    data_fim: Optional[str] = None          # YYYY-MM-DD
+    turno_id: Optional[int] = None          # registos de um turno
+    vigilante_id: Optional[int] = None      # registos abertos por um vigilante
+
+    @field_validator("q", "nome", "sala", "matricula", "data_inicio", "data_fim", mode="before")
+    @classmethod
+    def limpar(cls, v):
+        return _limpar(v)
+
+
+class PedidoEmail(BaseModel):
+    filtros: Filtros = Filtros()
+    destinatarios: list[str] = []
+    assunto: Optional[str] = None
+    mensagem: Optional[str] = None
+    incluir_tabela: bool = True
+    anexo_csv: bool = True
+    anexo_pdf: bool = False
+
+
+class Definicoes(BaseModel):
+    empresa_nome: Optional[str] = None
+    smtp_host: Optional[str] = None
+    smtp_port: Optional[str] = None
+    smtp_user: Optional[str] = None
+    smtp_password: Optional[str] = None
+    smtp_seguranca: Optional[Literal["starttls", "ssl", "nenhuma"]] = None
+    smtp_verificar_cert: Optional[bool] = None
+    smtp_remetente: Optional[str] = None
+    smtp_remetente_nome: Optional[str] = None
+    email_destinatarios: Optional[str] = None
+
+
+class ViaturaIn(BaseModel):
+    matricula: str = Field(min_length=2, max_length=20)
+    modelo: Optional[str] = Field(default=None, max_length=80)
+    km_atual: Optional[int] = Field(default=None, ge=0)
+    ativa: bool = True
+    notas: Optional[str] = Field(default=None, max_length=300)
+
+
+# ------------------------------------------------------------ contas e turnos
+
+Perfil = Literal["vigilante", "admin"]
+
+
+class Login(BaseModel):
+    numero: str = Field(min_length=1, max_length=40)
+    password: str = Field(min_length=1, max_length=200)
+
+
+class MudarPassword(BaseModel):
+    atual: str = Field(min_length=1, max_length=200)
+    nova: str = Field(min_length=6, max_length=200)
+
+
+class UtilizadorIn(BaseModel):
+    numero: str = Field(min_length=1, max_length=40)
+    nome: str = Field(min_length=2, max_length=120)
+    perfil: Perfil = "vigilante"
+    ativo: bool = True
+    password: Optional[str] = Field(default=None, max_length=200)  # obrigatória ao criar
+
+    @field_validator("numero", "nome", mode="before")
+    @classmethod
+    def limpar(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+
+class NotasTurno(BaseModel):
+    notas: Optional[str] = Field(default=None, max_length=2000)
+
+    @field_validator("notas", mode="before")
+    @classmethod
+    def limpar(cls, v):
+        return _limpar(v)
+
+
+Periodo = Literal["turno", "hoje", "ontem", "7dias", "mes", "mes_anterior"]
+
+
+class ModeloEnvioIn(BaseModel):
+    nome: str = Field(min_length=2, max_length=120)
+    tipos: list[Tipo] = []
+    estado: Literal["todos", "ativos", "concluidos"] = "todos"
+    periodo: Periodo = "turno"
+    sala: Optional[str] = Field(default=None, max_length=120)
+    destinatarios: str = Field(min_length=3, max_length=1000)
+    assunto: Optional[str] = Field(default=None, max_length=200)
+    incluir_tabela: bool = True
+    anexo_csv: bool = True
+    anexo_pdf: bool = False
+    ao_fechar_turno: bool = False
+    disponivel_vigilantes: bool = True
+    ativo: bool = True
+
+    @field_validator("sala", "assunto", mode="before")
+    @classmethod
+    def limpar(cls, v):
+        return _limpar(v)
+
+
+class ChaveIn(BaseModel):
+    codigo: str = Field(min_length=1, max_length=30)
+    sala: Optional[str] = Field(default=None, max_length=120)
+    descricao: Optional[str] = Field(default=None, max_length=200)
+    ativa: bool = True
+
+    @field_validator("codigo", "sala", "descricao", mode="before")
+    @classmethod
+    def limpar(cls, v):
+        return _limpar(v)

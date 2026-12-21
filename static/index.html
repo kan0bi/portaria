@@ -1,0 +1,424 @@
+<!DOCTYPE html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Portaria</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='6' fill='%231e4a55'/><rect x='5' y='19' width='22' height='4' fill='%23fff'/><rect x='9' y='19' width='5' height='4' fill='%23c9342b'/><rect x='19' y='19' width='5' height='4' fill='%23c9342b'/><rect x='5' y='8' width='4' height='15' fill='%23f2b33d'/></svg>">
+  <link rel="preload" href="/static/fonts/barlow-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/css/app.css">
+</head>
+<body>
+
+<!-- ================================================================ ENTRAR -->
+<section class="ecra-entrada hidden" id="ecraEntrar">
+  <div class="guarita-painel">
+    <div class="empresa"><img class="logo-entrada" src="/static/img/logo.png" alt=""><small>Portaria e receção</small></div>
+    <div>
+      <div class="relogio-grande js-relogio-grande">--:--</div>
+      <div class="data-grande js-data">&nbsp;</div>
+    </div>
+    <div class="rodape">Registo de entradas e saídas de pessoas e viaturas.</div>
+  </div>
+  <div class="entrada-form">
+    <form id="formEntrar" autocomplete="off" novalidate>
+      <h1>Iniciar sessão</h1>
+      <p class="lead">Use o seu número de vigilante e a palavra-passe.</p>
+      <label class="campo">Número de vigilante
+        <input type="text" name="numero" inputmode="text" autocomplete="username" required autofocus>
+      </label>
+      <label class="campo">Palavra-passe
+        <input type="password" name="password" autocomplete="current-password" required>
+      </label>
+      <button class="btn primario grande" type="submit">Entrar</button>
+      <div class="erro-inline" id="erroEntrar" role="alert"></div>
+    </form>
+  </div>
+</section>
+
+<!-- ============================================== PALAVRA-PASSE OBRIGATÓRIA -->
+<section class="ecra-entrada hidden" id="ecraPassword">
+  <div class="guarita-painel">
+    <div class="empresa"><img class="logo-entrada" src="/static/img/logo.png" alt=""><small>Portaria e receção</small></div>
+    <div><div class="relogio-grande js-relogio-grande">--:--</div><div class="data-grande js-data">&nbsp;</div></div>
+    <div class="rodape">A palavra-passe é pessoal. Não a partilhe com outros vigilantes.</div>
+  </div>
+  <div class="entrada-form">
+    <form id="formPasswordInicial" autocomplete="off">
+      <h1>Defina a sua palavra-passe</h1>
+      <p class="lead">É o seu primeiro acesso ou a palavra-passe foi reposta pela administração.</p>
+      <label class="campo">Palavra-passe atual <input type="password" name="atual" autocomplete="current-password" required></label>
+      <label class="campo">Nova palavra-passe <small>mínimo 6 caracteres</small><input type="password" name="nova" minlength="6" autocomplete="new-password" required></label>
+      <label class="campo">Repetir a nova palavra-passe <input type="password" name="repetir" minlength="6" autocomplete="new-password" required></label>
+      <button class="btn primario grande" type="submit">Guardar palavra-passe</button>
+      <div class="erro-inline" id="erroPassword" role="alert"></div>
+    </form>
+  </div>
+</section>
+
+<!-- ======================================================= INICIAR TURNO -->
+<section class="ecra-entrada hidden" id="ecraTurno">
+  <div class="guarita-painel">
+    <div class="empresa"><img class="logo-entrada" src="/static/img/logo.png" alt=""><small>Portaria e receção</small></div>
+    <div><div class="relogio-grande js-relogio-grande">--:--</div><div class="data-grande js-data">&nbsp;</div></div>
+    <div class="rodape">Todos os registos ficam associados ao seu número e ao seu turno.</div>
+  </div>
+  <div class="entrada-form">
+    <form id="formIniciarTurno" autocomplete="off">
+      <h1 id="saudacao">Olá</h1>
+      <p class="lead" id="saudacaoSub">Inicie o turno para começar a registar.</p>
+      <div id="passagemTurno"></div>
+      <label class="campo">Notas de início <small>opcional</small>
+        <textarea name="notas" rows="2" placeholder="ex.: chaves recebidas, portão 2 avariado"></textarea>
+      </label>
+      <button class="btn sinal grande" type="submit" id="btnIniciarTurno">Iniciar turno</button>
+      <div class="linha-acoes" style="justify-content:space-between; margin-top:.8rem">
+        <button type="button" class="ligacao" id="btnSemTurno" hidden>Entrar sem turno (administração)</button>
+        <button type="button" class="ligacao" data-sair>Terminar sessão</button>
+      </div>
+    </form>
+  </div>
+</section>
+
+<!-- ================================================================== APP -->
+<div class="app hidden" id="app">
+  <aside class="lateral">
+    <div class="marca"><img src="/static/img/logo.png" alt="" class="logo-lateral"><span>Portaria e receção <span class="js-versao"></span></span></div>
+    <nav id="navegacao" aria-label="Secções">
+      <button data-vista="painel" class="ativo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg>Painel</button>
+      <button data-vista="chaves"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M14 9l2 2"/></svg>Chaves</button>
+      <button data-vista="historico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h12l4 4v12H4z M8 10h8 M8 14h8 M8 18h5"/></svg>Histórico</button>
+      <button data-vista="relatorios"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18v12H3z M3 6l9 7 9-7"/></svg>Relatórios e e-mail</button>
+      <button data-vista="admin" class="so-admin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Administração</button>
+    </nav>
+    <div class="cartao-turno">
+      <div class="quem"><div class="iniciais" id="iniciais">--</div><div><b id="nomeUtilizador">—</b><span id="numeroUtilizador"></span></div></div>
+      <div class="estado-turno" id="estadoTurno"></div>
+      <button class="btn sinal" id="btnTerminarTurno">Terminar turno</button>
+      <div class="ligacoes"><button class="ligacao" id="btnMudarPassword">Mudar palavra-passe</button><button class="ligacao" data-sair>Sair</button></div>
+    </div>
+  </aside>
+
+  <main class="principal">
+    <header class="cabecalho">
+      <h1 id="tituloVista">Painel</h1>
+      <div class="relogio"><span class="js-relogio">--:--:--</span><small class="js-data"></small></div>
+    </header>
+
+    <!-- =========================================================== PAINEL -->
+    <section class="vista ativa" id="vista-painel">
+      <div class="regua" id="regua"></div>
+      <div class="acoes-registo" id="acoesRegisto"></div>
+
+      <div class="livro-cabecalho">
+        <h2>No interior e em curso<span class="num" id="contadorAtivos"></span></h2>
+        <div class="segmentos" id="segAtivos">
+          <button class="ativo" data-tipo="">Todos</button>
+          <button data-tipo="funcionario">Funcionários</button>
+          <button data-tipo="viatura">Viaturas</button>
+          <button data-tipo="visitante">Visitantes</button>
+          <button data-tipo="troca">Trocas</button>
+          <button data-tipo="chave">Chaves</button>
+        </div>
+        <label class="pesquisa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="search" id="pesquisaAtivos" placeholder="Nome, sala, empresa ou matrícula" aria-label="Pesquisar no interior e em curso">
+        </label>
+      </div>
+      <div class="livro" id="listaAtivos"></div>
+    </section>
+
+    <!-- =========================================================== CHAVES -->
+    <section class="vista" id="vista-chaves">
+      <div class="livro-cabecalho">
+        <h2>Quadro de chaves<span class="num" id="contadorChaves"></span></h2>
+        <div class="segmentos" id="segChaves">
+          <button class="ativo" data-estado="">Todas</button>
+          <button data-estado="quadro">No quadro</button>
+          <button data-estado="entregue">Entregues</button>
+        </div>
+        <label class="pesquisa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input type="search" id="pesquisaChaves" placeholder="Chave, sala ou pessoa" aria-label="Pesquisar chaves">
+        </label>
+        <button class="btn primario" id="btnEntregarChave">Entregar chave</button>
+      </div>
+      <p class="subtil" style="margin:-.2rem 0 1rem">Toque numa chave do quadro para a entregar, ou numa chave entregue para registar a devolução.</p>
+      <div class="quadro-chaves" id="quadroChaves"></div>
+
+      <div class="livro-cabecalho" style="margin-top:2rem"><h2>Últimos movimentos de chaves</h2></div>
+      <div class="tabela-wrap"><table class="dados">
+        <thead><tr><th>Chave</th><th>Sala</th><th>Entregue a</th><th>Entrega</th><th>Devolução</th><th>Duração</th><th>Vigilante</th></tr></thead>
+        <tbody id="corpoMovChaves"></tbody>
+      </table></div>
+    </section>
+
+    <!-- ======================================================== HISTÓRICO -->
+    <section class="vista" id="vista-historico">
+      <form class="bloco filtros" id="formHistorico" autocomplete="off">
+        <label class="campo pesq-global">Pesquisa global <input type="search" name="q" placeholder="Nome, empresa, matrícula, observações"></label>
+        <label class="campo">Nome <input type="text" name="nome" list="dl-nome"></label>
+        <label class="campo">Sala ou departamento <input type="text" name="sala" list="dl-departamento"></label>
+        <label class="campo">Matrícula <input type="text" name="matricula" class="input-mat" list="dl-matriculas"></label>
+        <label class="campo">Tipo
+          <select name="tipos">
+            <option value="">Todos</option>
+            <option value="funcionario">Funcionários</option>
+            <option value="viatura">Viaturas da frota</option>
+            <option value="visitante">Visitantes</option>
+            <option value="troca">Trocas de viatura</option>
+            <option value="viatura,troca">Todas as viaturas</option>
+            <option value="chave">Chaves</option>
+          </select>
+        </label>
+        <label class="campo">De <input type="date" name="data_inicio"></label>
+        <label class="campo">Até <input type="date" name="data_fim"></label>
+        <div class="barra-final">
+          <select name="estado" style="width:auto">
+            <option value="todos">Todos os estados</option>
+            <option value="ativos">Só em curso</option>
+            <option value="concluidos">Só concluídos</option>
+          </select>
+          <div class="segmentos" id="periodosHist">
+            <button type="button" data-periodo="turno">Meu turno</button>
+            <button type="button" data-periodo="hoje">Hoje</button>
+            <button type="button" data-periodo="ontem">Ontem</button>
+            <button type="button" data-periodo="7dias">7 dias</button>
+            <button type="button" data-periodo="mes">Este mês</button>
+          </div>
+          <input type="hidden" name="turno_id">
+          <div class="dir">
+            <button type="reset" class="btn">Limpar</button>
+            <button type="submit" class="btn primario">Pesquisar</button>
+          </div>
+        </div>
+      </form>
+      <div class="barra-resultados">
+        <span id="resumoHistorico" class="subtil">—</span>
+        <div class="grupo">
+          <button class="btn" id="hImprimirA4">Imprimir A4</button>
+          <button class="btn" id="hImprimirTalao">Imprimir talão</button>
+          <button class="btn" id="hCsv">Descarregar CSV</button>
+          <button class="btn" id="hPdf">Descarregar PDF</button>
+          <button class="btn primario so-admin" id="hEmail">Enviar por e-mail</button>
+        </div>
+      </div>
+      <div class="tabela-wrap">
+        <table class="dados">
+          <thead><tr><th>Estado</th><th>Tipo</th><th>Nome</th><th>Sala ou destino</th><th>Matrícula ou chave</th><th>Detalhes</th><th>Início</th><th>Fim</th><th>Duração</th><th>Vigilante</th><th></th></tr></thead>
+          <tbody id="corpoHistorico"></tbody>
+        </table>
+      </div>
+      <div class="paginacao" id="paginacao"></div>
+    </section>
+
+    <!-- ======================================================= RELATÓRIOS -->
+    <section class="vista" id="vista-relatorios">
+      <div class="duas-colunas">
+        <div>
+          <div class="bloco">
+            <h2>Enviar por e-mail</h2>
+            <p class="subtil">Envios preparados pela administração. Os que dizem "seu turno" incluem os movimentos do turno atual.</p>
+            <div class="lista-envios" id="listaModelosVigilante"></div>
+          </div>
+          <div class="bloco so-admin">
+            <h2>Envio personalizado</h2>
+            <p class="subtil">Envia os registos escolhidos ao lado, com os destinatários que indicar aqui.</p>
+            <form id="formEmail" autocomplete="off">
+              <label class="campo">Destinatários <small>separados por vírgula</small><input type="text" name="destinatarios"></label>
+              <label class="campo" style="margin-top:.9rem">Assunto <small>opcional</small><input type="text" name="assunto"></label>
+              <label class="campo" style="margin-top:.9rem">Mensagem <small>opcional</small><textarea name="mensagem" rows="2"></textarea></label>
+              <div style="margin-top:.6rem">
+                <label class="check"><input type="checkbox" name="incluir_tabela" checked> Tabela no corpo do e-mail</label>
+                <label class="check"><input type="checkbox" name="anexo_csv" checked> Anexar CSV</label>
+                <label class="check"><input type="checkbox" name="anexo_pdf"> Anexar PDF</label>
+              </div>
+              <div class="linha-acoes"><button type="submit" class="btn primario grande">Enviar e-mail</button></div>
+            </form>
+          </div>
+        </div>
+
+        <div class="bloco">
+          <h2>Imprimir ou descarregar</h2>
+          <p class="subtil">Escolha o que incluir. A impressão abre o diálogo do sistema, onde escolhe a impressora de rede.</p>
+          <form id="formExportar" autocomplete="off">
+            <div class="segmentos" id="periodosExp" style="margin-bottom:1rem; flex-wrap:wrap">
+              <button type="button" data-periodo="turno">Meu turno</button>
+              <button type="button" data-periodo="hoje" class="ativo">Hoje</button>
+              <button type="button" data-periodo="ontem">Ontem</button>
+              <button type="button" data-periodo="7dias">7 dias</button>
+              <button type="button" data-periodo="mes">Este mês</button>
+              <button type="button" data-periodo="mes_anterior">Mês anterior</button>
+            </div>
+            <input type="hidden" name="turno_id">
+            <div class="grelha-form">
+              <label class="campo">De <input type="date" name="data_inicio"></label>
+              <label class="campo">Até <input type="date" name="data_fim"></label>
+              <div class="largo">
+                <div class="campo" style="margin-bottom:.2rem">Tipos de registo</div>
+                <label class="check"><input type="checkbox" name="tipo" value="funcionario" checked> Funcionários</label>
+                <label class="check"><input type="checkbox" name="tipo" value="viatura" checked> Viaturas da frota</label>
+                <label class="check"><input type="checkbox" name="tipo" value="visitante" checked> Clientes, freelancers e visitantes</label>
+                <label class="check"><input type="checkbox" name="tipo" value="troca" checked> Trocas de viatura de técnicos</label>
+                <label class="check"><input type="checkbox" name="tipo" value="chave" checked> Chaves das salas</label>
+              </div>
+              <label class="campo">Estado
+                <select name="estado"><option value="todos">Todos</option><option value="ativos">Só em curso</option><option value="concluidos">Só concluídos</option></select>
+              </label>
+              <label class="campo">Sala ou departamento <input type="text" name="sala" list="dl-departamento"></label>
+              <label class="campo">Nome <input type="text" name="nome" list="dl-nome"></label>
+              <label class="campo">Matrícula <input type="text" name="matricula" class="input-mat" list="dl-matriculas"></label>
+            </div>
+            <div class="pre-vis" id="previsExp">A calcular…</div>
+            <div class="grelha-form" style="margin-top:1rem">
+              <button type="button" class="btn grande" id="eImprimirA4">Imprimir folha A4</button>
+              <button type="button" class="btn grande" id="eImprimirTalao">Imprimir talão</button>
+              <button type="button" class="btn grande" id="eCsv">Descarregar CSV</button>
+              <button type="button" class="btn grande" id="ePdf">Descarregar PDF</button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================== ADMINISTRAÇÃO -->
+    <section class="vista" id="vista-admin">
+      <div class="sub-separadores" id="subAdmin">
+        <button data-sub="utilizadores" class="ativo">Vigilantes e contas</button>
+        <button data-sub="turnos">Turnos</button>
+        <button data-sub="envios">Envios por e-mail</button>
+        <button data-sub="smtp">Servidor de e-mail</button>
+        <button data-sub="frota">Frota</button>
+        <button data-sub="chaves">Chaves</button>
+      </div>
+
+      <div class="sub-vista ativa" id="sub-utilizadores">
+        <div class="barra-resultados" style="margin-top:0">
+          <span class="subtil">Cada vigilante entra com o seu número. As contas novas têm de mudar a palavra-passe no primeiro acesso.</span>
+          <button class="btn primario" id="btnNovoUtilizador">Adicionar vigilante</button>
+        </div>
+        <div class="tabela-wrap"><table class="dados">
+          <thead><tr><th>Número</th><th>Nome</th><th>Perfil</th><th>Estado</th><th>Turno</th><th>Último acesso</th><th></th></tr></thead>
+          <tbody id="corpoUtilizadores"></tbody>
+        </table></div>
+      </div>
+
+      <div class="sub-vista" id="sub-turnos">
+        <p class="subtil" style="margin-top:0">Últimos turnos. Um turno esquecido aberto pode ser terminado aqui.</p>
+        <div class="tabela-wrap"><table class="dados">
+          <thead><tr><th>Turno</th><th>Vigilante</th><th>Início</th><th>Fim</th><th>Duração</th><th>Registos</th><th>Notas de passagem</th><th></th></tr></thead>
+          <tbody id="corpoTurnos"></tbody>
+        </table></div>
+      </div>
+
+      <div class="sub-vista" id="sub-envios">
+        <div class="barra-resultados" style="margin-top:0">
+          <span class="subtil">Defina o que é enviado, para quem e quando. Os envios automáticos partem quando um vigilante termina o turno.</span>
+          <button class="btn primario" id="btnNovoModelo">Novo envio</button>
+        </div>
+        <div class="bloco"><div class="lista-envios" id="listaModelosAdmin"></div></div>
+        <div class="bloco">
+          <h2>Envios realizados</h2>
+          <div class="tabela-wrap" style="border:0"><table class="dados">
+            <thead><tr><th>Data</th><th>Envio</th><th>Por</th><th>Destinatários</th><th>Registos</th><th>Resultado</th></tr></thead>
+            <tbody id="corpoEnviosLog"></tbody>
+          </table></div>
+        </div>
+      </div>
+
+      <div class="sub-vista" id="sub-smtp">
+        <div class="bloco" style="max-width:880px">
+          <h2>Servidor de e-mail (SMTP)</h2>
+          <p class="subtil">Os valores guardados aqui substituem os do ficheiro .env. Deixe um campo vazio para usar o valor do .env.</p>
+          <form id="formDefinicoes" autocomplete="off">
+            <div class="grelha-form">
+              <label class="campo largo">Nome da empresa <input type="text" name="empresa_nome"></label>
+              <label class="campo">Servidor <input type="text" name="smtp_host" placeholder="smtp.office365.com"></label>
+              <label class="campo">Porta <input type="text" name="smtp_port" placeholder="587"></label>
+              <label class="campo">Segurança
+                <select name="smtp_seguranca">
+                  <option value="starttls">STARTTLS (porta 587)</option>
+                  <option value="ssl">SSL/TLS (porta 465)</option>
+                  <option value="nenhuma">Nenhuma (servidor interno, porta 25)</option>
+                </select>
+              </label>
+              <label class="check" style="align-self:end"><input type="checkbox" name="smtp_verificar_cert"> Verificar o certificado TLS</label>
+              <label class="campo">Utilizador <input type="text" name="smtp_user"></label>
+              <label class="campo">Palavra-passe <input type="password" name="smtp_password" autocomplete="new-password"></label>
+              <label class="campo">E-mail do remetente <input type="email" name="smtp_remetente"></label>
+              <label class="campo">Nome do remetente <input type="text" name="smtp_remetente_nome"></label>
+              <label class="campo largo">Destinatários sugeridos no envio personalizado <input type="text" name="email_destinatarios"></label>
+            </div>
+            <div class="linha-acoes">
+              <button type="button" class="btn esq" id="btnTesteEmail">Enviar e-mail de teste</button>
+              <button type="submit" class="btn primario">Guardar</button>
+            </div>
+          </form>
+        </div>
+      </div>
+
+      <div class="sub-vista" id="sub-frota">
+        <div class="duas-colunas">
+          <div class="tabela-wrap"><table class="dados">
+            <thead><tr><th>Matrícula</th><th>Modelo</th><th>Km</th><th>Situação</th><th></th></tr></thead>
+            <tbody id="corpoViaturas"></tbody>
+          </table></div>
+          <div class="bloco">
+            <h2>Adicionar ou corrigir viatura</h2>
+            <p class="subtil">As viaturas também entram na lista automaticamente na primeira saída.</p>
+            <form id="formViatura" class="grelha-form" autocomplete="off">
+              <label class="campo">Matrícula <input type="text" name="matricula" class="input-mat" required></label>
+              <label class="campo">Marca e modelo <input type="text" name="modelo" list="dl-modelo"></label>
+              <label class="campo">Km atuais <input type="number" name="km_atual" min="0"></label>
+              <label class="check" style="align-self:end"><input type="checkbox" name="ativa" checked> Ativa na frota</label>
+              <div class="largo linha-acoes" style="margin-top:0"><button type="reset" class="btn">Limpar</button><button type="submit" class="btn primario">Guardar viatura</button></div>
+            </form>
+          </div>
+        </div>
+      </div>
+      <div class="sub-vista" id="sub-chaves">
+        <div class="duas-colunas">
+          <div class="tabela-wrap"><table class="dados">
+            <thead><tr><th>Chave</th><th>Sala</th><th>Descrição</th><th>Situação</th><th></th></tr></thead>
+            <tbody id="corpoChavesAdmin"></tbody>
+          </table></div>
+          <div>
+            <div class="bloco">
+              <h2>Adicionar ou corrigir chave</h2>
+              <p class="subtil">As chaves também entram no quadro automaticamente na primeira entrega.</p>
+              <form id="formChave" class="grelha-form" autocomplete="off">
+                <label class="campo">Código da chave <input type="text" name="codigo" class="input-chave" required placeholder="ex.: S12"></label>
+                <label class="campo">Sala <input type="text" name="sala" list="dl-departamento" placeholder="ex.: Sala 12, Arquivo"></label>
+                <label class="campo largo">Descrição <small>opcional</small><input type="text" name="descricao" placeholder="ex.: cópia 2, gancho 14"></label>
+                <label class="check"><input type="checkbox" name="ativa" checked> Ativa no quadro</label>
+                <div class="largo linha-acoes" style="margin-top:0"><button type="reset" class="btn">Limpar</button><button type="submit" class="btn primario">Guardar chave</button></div>
+              </form>
+            </div>
+            <div class="bloco">
+              <h2>Adicionar várias chaves</h2>
+              <p class="subtil">Uma chave por linha: código, ponto e vírgula, sala.</p>
+              <form id="formChavesLote" autocomplete="off">
+                <textarea name="linhas" rows="6" placeholder="S01; Sala de reuniões 1&#10;S02; Sala de reuniões 2&#10;ARQ; Arquivo"></textarea>
+                <div class="linha-acoes"><button class="btn primario">Adicionar ao quadro</button></div>
+              </form>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<div class="modal hidden" id="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitulo">
+  <div class="modal-caixa" id="modalCaixa">
+    <header><h2 id="modalTitulo"></h2><button class="fechar" id="modalFechar" aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+    <div class="corpo" id="modalCorpo"></div>
+  </div>
+</div>
+<div id="toasts" aria-live="polite"></div>
+
+<datalist id="dl-nome"></datalist><datalist id="dl-departamento"></datalist><datalist id="dl-empresa"></datalist>
+<datalist id="dl-pessoa_visitar"></datalist><datalist id="dl-modelo"></datalist><datalist id="dl-destino"></datalist>
+<datalist id="dl-matricula"></datalist><datalist id="dl-matricula_pessoal"></datalist><datalist id="dl-matriculas"></datalist><datalist id="dl-chave"></datalist>
+
+<script src="/static/js/app.js"></script>
+</body>
+</html>

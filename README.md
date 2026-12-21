@@ -1,0 +1,289 @@
+# Portaria & Receção — Registo de Entradas e Saídas
+
+Aplicação web para a intranet: controlo de **funcionários**, **viaturas da frota**, **clientes/freelancers/visitantes**, **trocas de viatura de técnicos** e **chaves das salas**. Inclui:
+- **Contas de vigilante** com número e palavra-passe, e **turnos** abertos e fechados pelo vigilante.
+- **Notas de passagem de turno**.
+- **Administração**: contas, turnos, servidor de e-mail, envios por e-mail e frota.
+- Painel em tempo real, histórico com filtros, impressão (A4 e talão térmico) e envio de relatórios por e-mail.
+
+- **Backend:** Python 3.10+ · FastAPI · Uvicorn
+- **Base de dados:** SQLite (um ficheiro, `data/portaria.db`; as tabelas são criadas automaticamente)
+- **Frontend:** HTML + CSS + JavaScript simples, **sem CDN**, por isso funciona numa rede sem internet
+- **Interface:** português de Portugal
+
+---
+
+## 1. Estrutura de pastas
+
+```
+portaria/
+├── app/
+│   ├── __init__.py          # versão
+│   ├── auth.py              # sessões, perfis, bloqueio após tentativas falhadas
+│   ├── config.py            # leitura do .env
+│   ├── database.py          # SQLite: tabelas, migração, palavras-passe, cópias de segurança
+│   ├── schemas.py           # validação dos pedidos (Pydantic)
+│   ├── consultas.py         # filtros/pesquisa partilhados + formatação
+│   ├── relatorios.py        # CSV (Excel PT), tabela HTML de e-mail, PDF
+│   ├── email_service.py     # envio SMTP (Gmail, Office 365, servidor interno)
+│   └── main.py              # rotas da API e páginas
+├── static/
+│   ├── index.html           # aplicação (entrada, turno, Painel, Histórico, Relatórios, Administração)
+│   ├── imprimir.html        # página de impressão (A4 / talão 80 mm / 58 mm)
+│   ├── css/app.css
+│   ├── fonts/               # tipos de letra Barlow (locais, licença OFL)
+│   ├── img/logo.png         # logótipo transparente (ecrã)
+│   ├── img/logo-escuro.png  # logótipo para fundo branco (impressão)
+│   └── js/
+│       ├── app.js
+│       └── imprimir.js
+├── deploy/
+│   ├── portaria.service             # serviço systemd (Linux)
+│   └── instalar_servico_windows.bat # serviço Windows (NSSM)
+├── data/                    # criada automaticamente: portaria.db + backups/
+├── instalar-proxmox.sh     # instalador LXC para Proxmox (um só comando)
+├── .env.example
+├── requirements.txt
+├── run.py                   # arranque (mostra os endereços de rede)
+├── iniciar.bat              # arranque rápido em Windows
+└── iniciar.sh               # arranque rápido em Linux
+```
+
+---
+
+## 2. Instalação no Proxmox (recomendado, um só comando)
+
+O instalador cria um contentor LXC Debian, instala a aplicação como serviço e deixa-a a correr num IP da rede local. No **shell do Proxmox** (como root):
+
+```bash
+bash -c "$(wget -qLO - https://github.com/kan0bi/portaria/raw/main/instalar-proxmox.sh)"
+```
+
+O instalador pergunta o seguinte (Enter aceita o valor sugerido):
+
+| Pergunta | Sugestão |
+|---|---|
+| ID do contentor | o próximo livre |
+| Nome | `portaria` |
+| Armazenamento, disco, RAM, CPU | `local-lvm`, 4 GB, 512 MB, 1 núcleo |
+| Bridge e VLAN | `vmbr0`, sem VLAN |
+| IP | `dhcp` ou fixo, ex. `192.168.1.50/24` + gateway |
+| Porta web | `80` (endereço fica `http://192.168.1.50`) |
+| Nome da empresa e fuso horário | Grupo Nova Imagem, o fuso do Proxmox |
+
+No fim, o instalador mostra o endereço, o acesso inicial (`admin` / `admin`, com mudança obrigatória da palavra-passe) e a palavra-passe de root do contentor.
+
+**Sem GitHub, a partir do ZIP:** copie o `portaria.zip` para `/root` do Proxmox (ex.: com WinSCP) e execute:
+```bash
+cd /root && unzip -o -j portaria.zip portaria/instalar-proxmox.sh && ZIP=/root/portaria.zip bash instalar-proxmox.sh
+```
+
+**Repositório privado:** acrescente `GITHUB_TOKEN=ghp_...` antes de `bash -c`.
+
+**Sem perguntas:** todas as respostas podem ser passadas como variáveis, ex.:
+`CTID=130 REDE=192.168.1.50/24 GATEWAY=192.168.1.1 PORTA=80 SEM_PERGUNTAS=1 bash instalar-proxmox.sh`
+
+**Atualizar** (mantém a base de dados e o `.env`, e faz uma cópia dos dados antes):
+```bash
+pct exec <ID> -- portaria-atualizar                                    # do GitHub
+pct push <ID> portaria.zip /tmp/portaria.zip && pct exec <ID> -- portaria-atualizar /tmp/portaria.zip   # de um ZIP
+```
+
+## 2.1 Instalação em Windows (posto da receção ou servidor)
+
+1. **Instalar o Python 3.10 ou superior** a partir de <https://www.python.org/downloads/>.
+   No instalador, **marque “Add python.exe to PATH”**.
+2. Copie a pasta `portaria` para, por exemplo, `C:\Portaria`.
+3. Faça duplo clique em **`iniciar.bat`**.
+   Na primeira vez cria o ambiente `.venv`, instala as dependências e cria o ficheiro `.env` a partir do `.env.example`.
+4. Edite o **`.env`** (Bloco de Notas) e defina pelo menos `EMPRESA_NOME`. Pode deixar o e-mail para depois, em *Administração › Servidor de e-mail*.
+5. Feche a janela e volte a abrir o `iniciar.bat`. Vai ver algo como:
+
+   ```
+   Neste computador:  http://localhost:8080
+   Na rede local:     http://192.168.1.50:8080
+   ```
+
+6. Abra `http://localhost:8080` no browser e entre com **`admin` / `admin`**. A aplicação obriga a definir uma palavra-passe nova logo no primeiro acesso.
+7. Em **Administração › Vigilantes e contas**, adicione os vigilantes. Para cada um indique o número, o nome e uma palavra-passe inicial, que o vigilante tem de mudar no primeiro acesso.
+
+### Firewall do Windows
+Na primeira execução o Windows pode perguntar se permite o acesso. Escolha **Redes privadas**. Para abrir a porta manualmente, numa **Linha de Comandos como Administrador**:
+
+```bat
+netsh advfirewall firewall add rule name="Portaria 8080" dir=in action=allow protocol=TCP localport=8080 profile=private,domain
+```
+
+### Correr como serviço (arranca sozinho com o Windows)
+1. Descarregue o **NSSM** de <https://nssm.cc/download> e copie o `nssm.exe` (pasta `win64`) para `portaria\deploy\`.
+2. Execute o `iniciar.bat` pelo menos uma vez (para criar o `.venv`) e feche-o.
+3. Clique com o botão direito em `deploy\instalar_servico_windows.bat` e escolha **Executar como administrador**.
+   O script instala o serviço “Portaria”, abre a porta na firewall e inicia o serviço.
+4. Gerir o serviço: `services.msc`, ou `nssm restart Portaria` / `nssm stop Portaria` / `nssm remove Portaria confirm`.
+
+---
+
+## 3. Instalação manual em Linux (Ubuntu/Debian)
+
+```bash
+sudo apt update && sudo apt install -y python3 python3-venv
+sudo useradd --system --create-home --home-dir /opt/portaria portaria   # utilizador dedicado
+sudo cp -r portaria/* portaria/.env.example /opt/portaria/
+sudo chown -R portaria:portaria /opt/portaria
+cd /opt/portaria
+sudo -u portaria python3 -m venv .venv
+sudo -u portaria .venv/bin/pip install -r requirements.txt
+sudo -u portaria cp .env.example .env
+sudo -u portaria nano .env            # EMPRESA_NOME, SMTP…
+
+# teste manual (Ctrl+C para parar)
+sudo -u portaria .venv/bin/python run.py
+
+# instalar como serviço
+sudo cp deploy/portaria.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now portaria
+sudo systemctl status portaria
+journalctl -u portaria -f             # registos em tempo real
+```
+
+Se usar firewall: `sudo ufw allow 8080/tcp`.
+
+---
+
+## 4. Aceder a partir de outros computadores da rede
+
+### Descobrir o IP do servidor
+- O `run.py` mostra-o ao arrancar (“Na rede local: http://…”).
+- **Windows:** `ipconfig` e procure “Endereço IPv4” no adaptador ativo (ex.: `192.168.1.50`).
+- **Linux:** `hostname -I` ou `ip -4 addr`.
+
+Nos outros PCs, tablets ou telemóveis da rede abra **`http://IP-DO-SERVIDOR:8080`**, por exemplo `http://192.168.1.50:8080`.
+
+### Recomendações
+- **IP fixo:** crie uma reserva DHCP no router (ou MikroTik) para o servidor, para que o endereço não mude.
+- **Nome amigável (opcional):** crie um registo DNS local, por exemplo `portaria.empresa.local` a apontar para o IP.
+- **Atalho:** no posto da receção crie um atalho do browser para o endereço. Com o Chrome/Edge pode usar *Instalar aplicação* para abrir em janela própria.
+- Todos os postos veem os mesmos dados. O painel atualiza-se sozinho a cada 15 segundos.
+
+---
+
+## 5. Contas, perfis e turnos
+
+| Perfil | O que pode fazer |
+|---|---|
+| **Vigilante** | Iniciar e terminar o seu turno, registar entradas e saídas, consultar o histórico, imprimir, descarregar CSV/PDF e usar os envios por e-mail que a administração disponibilizar. |
+| **Administração** | Tudo o que o vigilante faz, e ainda: gerir contas, ver e terminar turnos, editar, reabrir e apagar registos, configurar o servidor de e-mail, definir **o que é enviado, para quem e quando**, fazer envios personalizados e gerir a frota. Pode trabalhar sem turno. |
+
+**Fluxo diário do vigilante**
+1. Inicia sessão com o **número de vigilante** e a palavra-passe.
+2. Vê as **notas de passagem** do turno anterior e quantos registos ficaram em curso.
+3. Carrega em **Iniciar turno**. Só a partir daqui pode fazer registos. Cada registo fica associado ao seu número e ao turno.
+4. Trabalha no painel. A **régua do turno** mostra cada entrada (acima da linha) e cada saída (abaixo) desde o início do turno.
+5. No fim, carrega em **Terminar turno**. Vê o resumo, escreve as notas para o colega seguinte e termina. Os **envios automáticos de fim de turno** são feitos nesse momento e a sessão é terminada.
+
+**Segurança das contas**
+- As palavras-passe são guardadas com PBKDF2-SHA256 e sal, e nunca em texto simples.
+- 5 tentativas falhadas bloqueiam esse número durante 5 minutos.
+- Desativar uma conta ou repor a palavra-passe termina as sessões abertas dessa conta.
+- Tem de existir sempre pelo menos uma conta de administração ativa.
+- Se um vigilante se esquecer de fechar o turno, a administração pode terminá-lo em *Administração › Turnos*.
+
+## 6. Envios por e-mail (definidos pela administração)
+
+Em **Administração › Envios por e-mail** cria "envios" reutilizáveis. Para cada um define:
+- **Período**: movimentos do turno, hoje, ontem, últimos 7 dias, este mês ou mês anterior.
+- **Tipos de registo, estado e sala** a incluir.
+- **Destinatários e assunto**.
+- **Formato**: tabela no corpo, anexo CSV e/ou anexo PDF.
+- **Quando é enviado**:
+  - *Automaticamente no fim de cada turno*, por exemplo o "Relatório de fim de turno" para a direção.
+  - *Vigilantes podem enviar manualmente*: aparece em *Relatórios e e-mail* com o botão "Enviar agora".
+
+Todos os envios, com sucesso ou falha, ficam registados em **Envios realizados**. A administração pode ainda fazer um **envio personalizado**, escolhendo os filtros na hora.
+
+## 7. Configurar o servidor de e-mail
+
+Pode configurar no `.env` ou em **Administração › Servidor de e-mail**. Os valores guardados aí sobrepõem-se aos do `.env`. Use **"Enviar e-mail de teste"** para validar.
+
+| Serviço | Servidor | Porta | Segurança | Notas |
+|---|---|---|---|---|
+| Gmail / Google Workspace | `smtp.gmail.com` | 587 | STARTTLS | Ative a verificação em 2 passos e crie uma **palavra-passe de aplicação** (conta Google → Segurança). Use-a em `SMTP_PASSWORD`. |
+| Outlook / Office 365 | `smtp.office365.com` | 587 | STARTTLS | O administrador tem de ativar **SMTP AUTH autenticado** na caixa de correio (centro de administração do Microsoft 365). |
+| Servidor interno / relay | IP ou nome do servidor | 25 | Nenhuma | Deixe o utilizador vazio se o relay aceitar o IP do servidor. Com certificado autoassinado use `SMTP_VERIFICAR_CERT=false`. |
+
+O e-mail inclui uma **tabela HTML no corpo** e, à escolha, **CSV** (abre diretamente no Excel em português, separador `;`) e/ou **PDF** (A4 horizontal).
+
+---
+
+## 8. Utilização
+
+### Painel
+- **Régua do turno** no topo: linha temporal desde o início do turno, com cada movimento marcado e a hora atual a âmbar.
+- **4 botões grandes** para novos registos, com a contagem de cada tipo no interior ou fora. Atalhos de teclado: **F1** Funcionário, **F2** Viatura, **F3** Visitante, **F4** Troca.
+- A data/hora de início é gravada automaticamente.
+- Cada linha "em curso" tem um botão verde para dar **baixa com 1 clique** (saída, regresso ou retorno). Nas viaturas abre-se uma pequena janela para os **km de entrada**, que são opcionais (basta carregar em Enter).
+- Indicadores: 🟢 **No interior / Viatura fora / Carro no parque** (em curso) e ⚪ **Concluído**.
+- Pesquisa instantânea nos registos ativos por nome, sala, matrícula (com ou sem hífens), empresa…
+
+### Regras automáticas
+- Matrículas são normalizadas (`aa12bb` → `AA-12-BB`).
+- Não deixa registar duas entradas em curso para o mesmo funcionário, nem a mesma viatura da frota fora duas vezes.
+- Os km de entrada não podem ser inferiores aos de saída.
+- As viaturas da frota são adicionadas à lista automaticamente. Ao escrever uma matrícula conhecida, o modelo e os km atuais são preenchidos sozinhos.
+- Pesquisa sem distinção de maiúsculas nem acentos (“joao” encontra “João”).
+
+### Chaves das salas
+O separador **Chaves** mostra o **quadro de chaves**: cada chave aparece como uma etiqueta com o código e a sala. Fica a rosa quando está entregue, com o nome de quem a tem e há quanto tempo.
+- **Entregar:** toque numa chave do quadro, ou em "Entregar chave". Indique a quem é entregue e, opcionalmente, o departamento ou empresa. A hora e o vigilante ficam registados automaticamente.
+- **Devolver:** toque na chave entregue e depois em "Registar devolução". Também pode fazê-lo no painel, onde as chaves por devolver aparecem na lista "No interior e em curso".
+- Uma chave não pode ser entregue duas vezes sem ter sido devolvida.
+- O ícone 🧾 imprime um talão de entrega com espaço para assinatura.
+- As chaves entram no histórico, na régua do turno, nos relatórios A4/CSV/PDF e nos envios por e-mail, com o tipo "Chaves".
+- **Administração › Chaves:** adicionar chaves uma a uma, ou várias de uma vez (uma por linha, no formato `S01; Sala de reuniões 1`), corrigir a sala, desativar ou remover. As chaves usadas pela primeira vez entram no quadro automaticamente.
+
+### Histórico
+Filtros combináveis: pesquisa global, nome, sala/departamento, matrícula (empresa ou pessoal), tipo, estado e intervalo de datas (atalhos Hoje / Ontem / 7 dias / Este mês). Os resultados podem ser impressos, exportados em CSV/PDF ou enviados por e-mail **com os mesmos filtros**.
+
+### Relatórios & E-mail
+Escolha o período, os tipos, o estado, a sala, o nome ou a matrícula. A pré-visualização mostra quantos registos serão incluídos. Depois pode **imprimir** (A4 ou talão), **descarregar** (CSV/PDF) ou **enviar por e-mail**.
+
+### Impressão em rede
+Os botões de impressão abrem uma página otimizada (`@media print`) e o **diálogo de impressão do sistema**, onde se escolhe qualquer impressora instalada no PC, incluindo impressoras de rede.
+- **A4:** relatório com cabeçalho, filtros, totais e espaço para assinaturas.
+- **Talão 80 mm / 58 mm:** para impressoras térmicas. O 🧾 de cada registo imprime um talão individual (por exemplo, o cartão do visitante).
+- Para talões, defina nas preferências da impressora térmica o papel de 80 mm e margens mínimas. No diálogo do Chrome/Edge escolha **Margens: Nenhuma** e desative “Cabeçalhos e rodapés”.
+
+### Correções
+Só a administração pode editar, reabrir ou apagar registos. Na edição é possível corrigir horas e **reabrir** um registo fechado por engano. Cada registo mostra quem o abriu e quem deu a baixa.
+
+---
+
+## 9. Cópias de segurança e manutenção
+
+- Ao arrancar, a aplicação cria uma cópia diária em `data/backups/portaria-AAAA-MM-DD.db` e mantém as últimas `BACKUP_DIAS` (30 por omissão).
+- Para uma cópia externa basta copiar a pasta `data/`. A cópia diária é feita de forma segura com o serviço a correr.
+- **Restaurar:** pare o serviço, substitua `data/portaria.db` pela cópia pretendida (apague `portaria.db-wal` e `portaria.db-shm` se existirem) e volte a iniciar.
+- **Atualizar a aplicação:** pare o serviço, substitua as pastas `app/` e `static/` (mantenha `.env` e `data/`) e volte a iniciar. A base de dados é migrada automaticamente, incluindo a das versões anteriores.
+- **Logótipo:** para trocar, substitua `static/img/logo.png` (PNG transparente, para fundo escuro) e `static/img/logo-escuro.png` (para as folhas impressas).
+- **Documentação da API:** `http://IP:8080/docs`.
+
+## 10. Segurança
+
+A aplicação foi pensada para uma **rede interna de confiança**. Todas as operações exigem sessão iniciada. A sessão usa um cookie httpOnly que expira após `SESSAO_HORAS` sem atividade. As operações de configuração e correção estão reservadas ao perfil de administração.
+- Não exponha a porta à internet. Se precisar de acesso remoto, use VPN.
+- A palavra-passe SMTP guardada pelo painel fica na base de dados local. Proteja o acesso à pasta `data/`.
+- Os dados de visitantes (nome, documento) são dados pessoais (RGPD). Defina internamente durante quanto tempo os conserva e apague o histórico antigo quando deixar de ser necessário.
+
+## 11. Problemas comuns
+
+| Sintoma | Solução |
+|---|---|
+| Outros PCs não abrem a página | Confirme o IP, que `HOST=0.0.0.0` no `.env` e a regra da firewall. Teste com `ping IP`. |
+| “Address already in use” | A porta já está ocupada. Mude `PORT` no `.env` (ex.: 8090) e na firewall. |
+| E-mail: “Autenticação SMTP recusada” | Gmail: use a palavra-passe de aplicação. Office 365: peça para ativarem SMTP AUTH. |
+| E-mail: erro de certificado num servidor interno | `SMTP_VERIFICAR_CERT=false` ou desmarque a opção em Administração › Servidor de e-mail. |
+| CSV com acentos estranhos no Excel | Abra-o com duplo clique (o ficheiro já inclui BOM UTF-8 e separador `;`). |
+| Um vigilante esqueceu a palavra-passe | Administração › Vigilantes e contas › Editar › nova palavra-passe. Terá de a mudar no próximo acesso. |
+| Perdeu-se o acesso de administração | Pare o serviço. Na pasta do projeto execute `python -c "from app import database as d; c=d.ligar(); c.execute(\"UPDATE utilizadores SET password_hash=?, mudar_password=1, ativo=1 WHERE numero='admin'\", (d.hash_password('admin'),)); c.commit()"` (com o Python do `.venv`) e entre com admin/admin. |
+| Atualizei a partir da versão sem contas | Não é preciso fazer nada. A base de dados é migrada automaticamente e os registos antigos mantêm-se, sem vigilante associado. Entre com admin/admin. |

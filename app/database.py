@@ -1,0 +1,290 @@
+"""Acesso à base de dados SQLite: criação/migração automática, contas, cópias de segurança e utilitários."""
+import hashlib
+import hmac
+import re
+import secrets
+import sqlite3
+import unicodedata
+from contextlib import contextmanager
+from datetime import date, datetime
+
+from . import config
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS utilizadores (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    numero          TEXT NOT NULL UNIQUE COLLATE NOCASE,   -- n.º de vigilante / utilizador
+    nome            TEXT NOT NULL,
+    perfil          TEXT NOT NULL CHECK (perfil IN ('vigilante','admin')),
+    password_hash   TEXT NOT NULL,
+    mudar_password  INTEGER NOT NULL DEFAULT 0,
+    ativo           INTEGER NOT NULL DEFAULT 1,
+    criado_em       TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    ultimo_login    TEXT
+);
+
+CREATE TABLE IF NOT EXISTS sessoes (
+    token          TEXT PRIMARY KEY,
+    utilizador_id  INTEGER NOT NULL REFERENCES utilizadores(id) ON DELETE CASCADE,
+    criado_em      TEXT NOT NULL,
+    expira_em      TEXT NOT NULL,
+    ip             TEXT
+);
+
+CREATE TABLE IF NOT EXISTS turnos (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    utilizador_id  INTEGER NOT NULL REFERENCES utilizadores(id),
+    inicio         TEXT NOT NULL,
+    fim            TEXT,
+    notas_inicio   TEXT,
+    notas_fim      TEXT,                 -- notas de passagem de turno
+    fechado_por    INTEGER REFERENCES utilizadores(id)
+);
+CREATE INDEX IF NOT EXISTS idx_turnos_util ON turnos(utilizador_id);
+CREATE INDEX IF NOT EXISTS idx_turnos_fim  ON turnos(fim);
+
+CREATE TABLE IF NOT EXISTS registos (
+    id                INTEGER PRIMARY KEY AUTOINCREMENT,
+    tipo              TEXT NOT NULL CHECK (tipo IN ('funcionario','viatura','visitante','troca','chave')),
+    nome              TEXT NOT NULL,      -- funcionário / condutor / visitante / técnico / quem levou a chave
+    categoria         TEXT,               -- visitantes: Cliente | Freelancer | Visitante | Fornecedor
+    departamento      TEXT,               -- departamento / sala / sala de destino
+    empresa           TEXT,               -- visitantes: empresa / entidade
+    documento         TEXT,               -- visitantes: CC / BI / NIF (opcional)
+    pessoa_visitar    TEXT,               -- visitantes: pessoa a visitar
+    matricula         TEXT,               -- viatura da empresa (frota)
+    modelo            TEXT,
+    matricula_pessoal TEXT,               -- troca: viatura pessoal que fica no parque
+    lugar             TEXT,               -- troca: lugar de estacionamento
+    km_saida          INTEGER,
+    km_entrada        INTEGER,
+    destino           TEXT,               -- viaturas: destino / motivo
+    chave             TEXT,               -- chaves: código da chave entregue
+    observacoes       TEXT,
+    hora_inicio       TEXT NOT NULL,      -- entrada / saída da viatura / entrega do carro / entrega da chave
+    hora_fim          TEXT,               -- saída / regresso / retorno / devolução da chave
+    criado_em         TEXT NOT NULL DEFAULT (datetime('now','localtime')),
+    atualizado_em     TEXT,
+    turno_id          INTEGER REFERENCES turnos(id),
+    criado_por        INTEGER REFERENCES utilizadores(id),
+    fechado_por       INTEGER REFERENCES utilizadores(id)
+);
+
+-- Quadro de chaves das salas
+CREATE TABLE IF NOT EXISTS chaves (
+    codigo     TEXT PRIMARY KEY COLLATE NOCASE,
+    sala       TEXT,
+    descricao  TEXT,
+    ativa      INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS viaturas (
+    matricula  TEXT PRIMARY KEY,
+    modelo     TEXT,
+    km_atual   INTEGER,
+    ativa      INTEGER NOT NULL DEFAULT 1,
+    notas      TEXT
+);
+
+CREATE TABLE IF NOT EXISTS definicoes (
+    chave TEXT PRIMARY KEY,
+    valor TEXT
+);
+
+-- Envios de e-mail pré-definidos pela administração
+CREATE TABLE IF NOT EXISTS modelos_envio (
+    id                     INTEGER PRIMARY KEY AUTOINCREMENT,
+    nome                   TEXT NOT NULL,
+    tipos                  TEXT NOT NULL DEFAULT '',          -- vazio = todos; senão 'viatura,troca'
+    estado                 TEXT NOT NULL DEFAULT 'todos',     -- todos | ativos | concluidos
+    periodo                TEXT NOT NULL DEFAULT 'turno',     -- turno | hoje | ontem | 7dias | mes | mes_anterior
+    sala                   TEXT,
+    destinatarios          TEXT NOT NULL,
+    assunto                TEXT,
+    incluir_tabela         INTEGER NOT NULL DEFAULT 1,
+    anexo_csv              INTEGER NOT NULL DEFAULT 1,
+    anexo_pdf              INTEGER NOT NULL DEFAULT 0,
+    ao_fechar_turno        INTEGER NOT NULL DEFAULT 0,        -- enviado automaticamente no fim de cada turno
+    disponivel_vigilantes  INTEGER NOT NULL DEFAULT 1,        -- vigilantes podem enviá-lo manualmente
+    ativo                  INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS envios_log (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    quando         TEXT NOT NULL,
+    utilizador_id  INTEGER,
+    descricao      TEXT,
+    destinatarios  TEXT,
+    registos       INTEGER,
+    sucesso        INTEGER NOT NULL,
+    erro           TEXT
+);
+"""
+
+INDICES = """
+CREATE INDEX IF NOT EXISTS idx_registos_tipo   ON registos(tipo);
+CREATE INDEX IF NOT EXISTS idx_registos_fim    ON registos(hora_fim);
+CREATE INDEX IF NOT EXISTS idx_registos_inicio ON registos(hora_inicio);
+CREATE INDEX IF NOT EXISTS idx_registos_mat    ON registos(matricula);
+CREATE INDEX IF NOT EXISTS idx_registos_matp   ON registos(matricula_pessoal);
+CREATE INDEX IF NOT EXISTS idx_registos_turno  ON registos(turno_id);
+CREATE INDEX IF NOT EXISTS idx_registos_chave  ON registos(chave);
+"""
+
+FORMATO_DATA_HORA = "%Y-%m-%d %H:%M:%S"
+
+
+def agora() -> str:
+    return datetime.now().strftime(FORMATO_DATA_HORA)
+
+
+def normalizar_texto(valor) -> str:
+    """Minúsculas e sem acentos — usado nas pesquisas (João == joao)."""
+    if valor is None:
+        return ""
+    texto = unicodedata.normalize("NFKD", str(valor))
+    return "".join(c for c in texto if not unicodedata.combining(c)).lower()
+
+
+def normalizar_matricula(valor) -> str | None:
+    """Matrícula em maiúsculas, sem espaços; 'aa00aa' -> 'AA-00-AA'."""
+    if not valor:
+        return None
+    m = re.sub(r"[\s.]", "", str(valor).upper()).replace("_", "-")
+    so_alnum = re.sub(r"[^A-Z0-9]", "", m)
+    if len(so_alnum) == 6 and "-" not in m:
+        return f"{so_alnum[0:2]}-{so_alnum[2:4]}-{so_alnum[4:6]}"
+    return m or None
+
+
+def _sem_hifens(valor) -> str:
+    return re.sub(r"[^A-Z0-9]", "", str(valor or "").upper())
+
+
+def ligar() -> sqlite3.Connection:
+    config.DB_PATH.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(config.DB_PATH, timeout=15, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("PRAGMA busy_timeout = 15000")
+    conn.create_function("norm", 1, normalizar_texto, deterministic=True)
+    conn.create_function("matnorm", 1, _sem_hifens, deterministic=True)
+    return conn
+
+
+@contextmanager
+def ligacao():
+    conn = ligar()
+    try:
+        yield conn
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+# ------------------------------------------------------------- palavras-passe
+
+def hash_password(password: str) -> str:
+    sal = secrets.token_hex(16)
+    iteracoes = 240_000
+    chave = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(sal), iteracoes)
+    return f"pbkdf2_sha256${iteracoes}${sal}${chave.hex()}"
+
+
+def verificar_password(password: str, guardado: str) -> bool:
+    try:
+        _, iteracoes, sal, chave = guardado.split("$")
+        calculada = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), bytes.fromhex(sal), int(iteracoes))
+        return hmac.compare_digest(calculada.hex(), chave)
+    except (ValueError, AttributeError):
+        return False
+
+
+# -------------------------------------------------------------- inicialização
+
+def _migrar(conn) -> None:
+    """Bases de dados de versões anteriores: reconstrói a tabela de registos (novo tipo 'chave'
+    e colunas de vigilante/turno), copiando todos os dados existentes."""
+    sql = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='registos'").fetchone()[0]
+    if "'chave'" in sql:
+        return
+    print("[INFO] A atualizar a tabela de registos para a nova versão…")
+    antigas = [r["name"] for r in conn.execute("PRAGMA table_info(registos)")]
+    conn.commit()
+    conn.execute("PRAGMA foreign_keys = OFF")
+    conn.execute("ALTER TABLE registos RENAME TO registos_antigo")
+    inicio = SCHEMA.index("CREATE TABLE IF NOT EXISTS registos")
+    fim = SCHEMA.index(");", inicio) + 2
+    conn.execute(SCHEMA[inicio:fim])
+    novas = {r["name"] for r in conn.execute("PRAGMA table_info(registos)")}
+    comuns = ", ".join(c for c in antigas if c in novas)
+    conn.execute(f"INSERT INTO registos ({comuns}) SELECT {comuns} FROM registos_antigo")
+    conn.execute("DROP TABLE registos_antigo")
+    conn.commit()
+    conn.execute("PRAGMA foreign_keys = ON")
+
+
+def _criar_admin_inicial(conn) -> None:
+    if conn.execute("SELECT COUNT(*) FROM utilizadores").fetchone()[0] == 0:
+        conn.execute(
+            "INSERT INTO utilizadores (numero, nome, perfil, password_hash, mudar_password) "
+            "VALUES (?, ?, 'admin', ?, 1)",
+            (config.ADMIN_NUMERO, "Administrador", hash_password(config.ADMIN_PASSWORD)),
+        )
+        print(f"[INFO] Criada a conta de administração '{config.ADMIN_NUMERO}'. "
+              "A palavra-passe tem de ser alterada no primeiro início de sessão.")
+
+
+def inicializar() -> None:
+    """Cria/migra as tabelas, ativa WAL, cria o admin inicial e faz a cópia de segurança diária."""
+    with ligacao() as conn:
+        conn.execute("PRAGMA journal_mode = WAL")
+        conn.executescript(SCHEMA)
+        _migrar(conn)
+        conn.executescript(INDICES)
+        _criar_admin_inicial(conn)
+        conn.execute("DELETE FROM sessoes WHERE expira_em < ?", (agora(),))
+    copia_seguranca_diaria()
+
+
+def copia_seguranca_diaria() -> None:
+    try:
+        config.BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+        destino = config.BACKUP_DIR / f"portaria-{date.today().isoformat()}.db"
+        if not destino.exists():
+            origem = ligar()
+            copia = sqlite3.connect(destino)
+            with copia:
+                origem.backup(copia)
+            copia.close()
+            origem.close()
+        copias = sorted(config.BACKUP_DIR.glob("portaria-*.db"))
+        for antiga in copias[: max(0, len(copias) - config.BACKUP_DIAS)]:
+            antiga.unlink(missing_ok=True)
+    except Exception as erro:  # a cópia nunca deve impedir o arranque
+        print(f"[AVISO] Cópia de segurança falhou: {erro}")
+
+
+# ---------------------------------------------------------------- definições
+
+def obter_definicoes() -> dict:
+    """Definições efetivas: valores guardados na Administração sobrepõem-se ao .env."""
+    valores = dict(config.SMTP_DEFAULTS)
+    with ligacao() as conn:
+        for linha in conn.execute("SELECT chave, valor FROM definicoes"):
+            if linha["valor"] is not None and linha["valor"] != "":
+                valores[linha["chave"]] = linha["valor"]
+    return valores
+
+
+def guardar_definicoes(novos: dict) -> None:
+    with ligacao() as conn:
+        for chave, valor in novos.items():
+            conn.execute(
+                "INSERT INTO definicoes (chave, valor) VALUES (?, ?) "
+                "ON CONFLICT(chave) DO UPDATE SET valor = excluded.valor",
+                (chave, "" if valor is None else str(valor)),
+            )
