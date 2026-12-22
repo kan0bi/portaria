@@ -1007,7 +1007,7 @@ function filtrosExportacao() {
 function mudarSubAdmin(nome) {
   $$("#subAdmin button").forEach(b => b.classList.toggle("ativo", b.dataset.sub === nome));
   $$("#vista-admin .sub-vista").forEach(s => s.classList.toggle("ativa", s.id === `sub-${nome}`));
-  ({ utilizadores: carregarUtilizadores, turnos: carregarTurnos, envios: carregarEnvios, smtp: () => { carregarDefinicoes(); carregarImap(); }, frota: carregarViaturas, chaves: carregarChavesAdmin })[nome]();
+  ({ utilizadores: carregarUtilizadores, turnos: carregarTurnos, envios: carregarEnvios, smtp: () => { carregarDefinicoes(); carregarImap(); }, frota: carregarViaturas, chaves: carregarChavesAdmin, impressoras: carregarImpressoras })[nome]();
 }
 
 async function carregarUtilizadores() {
@@ -1480,6 +1480,43 @@ function dadosImap() {
   };
 }
 
+/* ============================================================ impressoras */
+const TIPO_IMP = { a4: "Folhas A4", talao80: "Talões 80 mm", talao58: "Talões 58 mm" };
+const LIGACAO_IMP = { ipp: "IPP", ipps: "IPPS", raw: "RAW 9100" };
+
+async function carregarImpressoras() {
+  try {
+    const lista = await api("GET", "/api/impressoras");
+    $("#listaImpressoras").innerHTML = lista.length ? lista.map(i => `
+      <div class="envio"><div>
+        <b>${esc(i.nome)}</b>${i.predefinida ? '<span class="etiqueta auto">Predefinida</span>' : ""}${i.ativa ? "" : '<span class="etiqueta off">Desativada</span>'}
+        <div class="subtil">${TIPO_IMP[i.tipo]}, ${LIGACAO_IMP[i.ligacao]}, ${esc(i.host)}:${i.porta}${i.ligacao !== "raw" ? esc(i.caminho || "") : ""}</div></div>
+        <div class="grupo" style="display:flex; gap:.4rem">
+          <button class="btn peq" data-testar-imp="${i.id}">Imprimir teste</button>
+          <button class="btn peq" data-editar-imp='${esc(JSON.stringify(i))}'>Editar</button>
+          <button class="btn peq perigo" data-apagar-imp='${esc(JSON.stringify({ id: i.id, nome: i.nome }))}'>Remover</button>
+        </div></div>`).join("")
+      : `<p class="subtil" style="margin:0">Ainda não há impressoras. Use "Procurar impressoras" ou adicione uma pelo endereço IP.</p>`;
+  } catch (e) { toast(e.message, "erro"); }
+}
+
+function ajustarFormImpressora() {
+  const f = $("#formImpressora");
+  if (f.tipo.value !== "a4") f.ligacao.value = "raw";
+  [...f.ligacao.options].forEach(o => (o.disabled = f.tipo.value !== "a4" && o.value !== "raw"));
+  $(".campo-caminho", f).classList.toggle("hidden", f.ligacao.value === "raw");
+  f.porta.placeholder = f.ligacao.value === "raw" ? "9100" : "631";
+}
+
+function preencherFormImpressora(i) {
+  const f = $("#formImpressora");
+  f.id.value = i.id || ""; f.nome.value = i.nome || ""; f.tipo.value = i.tipo || "a4"; f.ligacao.value = i.ligacao || "ipp";
+  f.host.value = i.host || ""; f.porta.value = i.porta || ""; f.caminho.value = i.caminho || "/ipp/print";
+  f.predefinida.checked = !!i.predefinida; f.ativa.checked = i.ativa === undefined ? true : !!i.ativa;
+  $("#tituloFormImp").textContent = i.id ? "Editar impressora" : "Adicionar impressora";
+  ajustarFormImpressora(); f.nome.focus();
+}
+
 /* ========================================================= importação CSV */
 const MODELOS_CSV = {
   viaturas: "Matrícula;Marca e modelo;Km;Estado;Notas\nAA-12-BB;Renault Clio;45210;Ativa;\nCC-34-DD;Peugeot Partner;88020;Ativa;Técnicos\n",
@@ -1601,7 +1638,7 @@ function ligarEventos() {
 
   // Ações delegadas
   document.addEventListener("click", async ev => {
-    const el = ev.target.closest("[data-novo],[data-fechar],[data-editar],[data-talao],[data-pag],[data-viatura-editar],[data-viatura-apagar],[data-editar-utilizador],[data-terminar-turno],[data-ver-turno],[data-editar-modelo],[data-enviar-modelo],[data-chave],[data-chave-editar],[data-chave-apagar],[data-edificio-editar],[data-edificio-apagar],#segEdificios [data-edificio],[data-email],[data-arquivar],[data-apagar-email]");
+    const el = ev.target.closest("[data-novo],[data-fechar],[data-editar],[data-talao],[data-pag],[data-viatura-editar],[data-viatura-apagar],[data-editar-utilizador],[data-terminar-turno],[data-ver-turno],[data-editar-modelo],[data-enviar-modelo],[data-chave],[data-chave-editar],[data-chave-apagar],[data-edificio-editar],[data-edificio-apagar],[data-testar-imp],[data-editar-imp],[data-apagar-imp],[data-usar-imp],#segEdificios [data-edificio],[data-email],[data-arquivar],[data-apagar-email]");
     if (!el) return;
     const d = el.dataset;
     if (d.novo) abrirFormulario(d.novo);
@@ -1633,6 +1670,17 @@ function ligarEventos() {
       const c = JSON.parse(d.chaveApagar);
       if (!confirm(`Remover a chave ${c.codigo}${c.edificio ? ` do ${c.edificio}` : ""} do quadro? O histórico mantém-se.`)) return;
       try { await api("DELETE", `/api/chaves/${c.id}`); carregarChavesAdmin(); } catch (e) { toast(e.message, "erro"); }
+    } else if (d.testarImp) {
+      el.disabled = true;
+      try { const r = await api("POST", `/api/impressoras/${d.testarImp}/testar`); toast(`Página de teste enviada${r.modelo ? ` para ${r.modelo}` : ""}.`, "ok"); }
+      catch (e) { toast(e.message, "erro"); }
+      el.disabled = false;
+    } else if (d.editarImp) preencherFormImpressora(JSON.parse(d.editarImp));
+    else if (d.usarImp) preencherFormImpressora(JSON.parse(d.usarImp));
+    else if (d.apagarImp) {
+      const i = JSON.parse(d.apagarImp);
+      if (!confirm(`Remover a impressora ${i.nome}?`)) return;
+      try { await api("DELETE", `/api/impressoras/${i.id}`); carregarImpressoras(); } catch (e) { toast(e.message, "erro"); }
     } else if (d.edificioEditar) {
       const e = JSON.parse(d.edificioEditar), f = $("#formEdificio");
       f.id.value = e.id; f.nome.value = e.nome; f.ordem.value = e.ordem || ""; montarPaleta(e.cor);
@@ -1678,6 +1726,42 @@ function ligarEventos() {
     $$("#segAtivos button").forEach(x => x.classList.toggle("ativo", x === b));
     estado.filtroAtivos.tipo = b.dataset.tipo; renderAtivos();
   });
+
+  // Impressoras
+  const fi = $("#formImpressora");
+  fi.tipo.addEventListener("change", ajustarFormImpressora);
+  fi.ligacao.addEventListener("change", ajustarFormImpressora);
+  fi.addEventListener("reset", () => setTimeout(() => {
+    [...fi.ligacao.options].forEach(o => (o.disabled = false));
+    fi.id.value = ""; fi.tipo.value = "a4"; fi.ligacao.value = "ipp"; fi.caminho.value = "/ipp/print";
+    $("#tituloFormImp").textContent = "Adicionar impressora"; ajustarFormImpressora();
+  }, 0));
+  fi.addEventListener("submit", async ev => {
+    ev.preventDefault();
+    try {
+      await api("PUT", "/api/impressoras", { id: fi.id.value ? Number(fi.id.value) : null, nome: fi.nome.value.trim(), tipo: fi.tipo.value,
+        ligacao: fi.ligacao.value, host: fi.host.value.trim(), porta: fi.porta.value ? Number(fi.porta.value) : null,
+        caminho: fi.caminho.value.trim() || "/ipp/print", predefinida: fi.predefinida.checked, ativa: fi.ativa.checked });
+      toast(`Impressora ${fi.nome.value.trim()} guardada.`, "ok"); fi.reset(); carregarImpressoras();
+    } catch (e) { toast(e.message, "erro"); }
+  });
+  $("#formProcurarImp").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const b = $("button", ev.target), t = b.textContent; b.disabled = true; b.textContent = "A procurar…";
+    $("#resultadoProcura").innerHTML = `<p class="subtil" style="margin:0">A pesquisar a rede…</p>`;
+    try {
+      const r = await api("POST", `/api/impressoras/procurar?${query({ rede: ev.target.rede.value.trim() })}`);
+      $("#resultadoProcura").innerHTML = r.impressoras.length ? r.impressoras.map(p => {
+        const sugestao = { nome: p.modelo || `Impressora ${p.host}`, host: p.host, tipo: p.ligacao === "raw" ? "talao80" : "a4",
+          ligacao: p.ligacao === "raw" ? "raw" : "ipp", porta: p.ligacao === "raw" ? 9100 : 631, caminho: p.caminho || "/ipp/print" };
+        return `<div class="envio"><div><b>${esc(p.modelo || "Impressora sem nome")}</b>${p.ja_adicionada ? '<span class="etiqueta">Já adicionada</span>' : ""}
+          <div class="subtil">${esc(p.host)}, portas ${p.portas.join(" e ")}${p.pdf === true ? ", aceita PDF" : p.pdf === false ? ", não aceita PDF por IPP" : ""}${p.ligacao === "raw" && !p.modelo ? " (provavelmente impressora de talões)" : ""}</div></div>
+          <button class="btn peq primario" data-usar-imp='${esc(JSON.stringify(sugestao))}'>Usar esta</button></div>`;
+      }).join("") : `<p class="subtil" style="margin:0">Não foram encontradas impressoras em ${esc(r.rede)}. Confirme que estão ligadas e na mesma rede, ou adicione pelo endereço IP.</p>`;
+    } catch (e) { $("#resultadoProcura").innerHTML = ""; toast(e.message, "erro"); }
+    b.disabled = false; b.textContent = t;
+  });
+  ajustarFormImpressora();
 
   // Importação / exportação CSV
   $$("[data-importar]").forEach(inp => inp.addEventListener("change", () => {

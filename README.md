@@ -277,6 +277,15 @@ Os botões de impressão abrem uma página otimizada (`@media print`) e o **diá
 - **Talão 80 mm / 58 mm:** para impressoras térmicas. O 🧾 de cada registo imprime um talão individual (por exemplo, o cartão do visitante).
 - Para talões, defina nas preferências da impressora térmica o papel de 80 mm e margens mínimas. No diálogo do Chrome/Edge escolha **Margens: Nenhuma** e desative “Cabeçalhos e rodapés”.
 
+### Impressoras de rede (impressão direta)
+Em *Administração › Impressoras* configuram-se as impressoras da portaria. A aplicação envia-lhes os documentos diretamente a partir do servidor, por isso não é preciso instalar as impressoras em cada PC.
+- **Procurar impressoras na rede:** pesquisa a rede do servidor (portas 631 e 9100) e mostra o modelo de cada impressora encontrada. "Usar esta" preenche o formulário.
+- **Folhas A4** (laser ou jato de tinta): ligação **IPP** (porta 631, caminho `/ipp/print`), com documentos em PDF. Funciona com as impressoras de rede atuais (HP, Brother, Canon, Epson, Kyocera, Ricoh…). Se uma impressora antiga não aceitar PDF por IPP, experimente **RAW** (porta 9100).
+- **Talões térmicos** de 80 ou 58 mm: ligação **RAW** pela porta 9100 em ESC/POS (Epson TM, Star, Bixolon e compatíveis). Imprime com acentos portugueses e corta o papel.
+- Pode marcar uma impressora **predefinida** para A4 e outra para talões. "Imprimir teste" envia uma página de teste.
+- Na **página de impressão** (Imprimir A4, Imprimir talão ou 🧾) aparece a barra **"Enviar para a impressora"**, com a impressora predefinida já escolhida. Com impressoras configuradas, o diálogo do browser deixa de abrir automaticamente, mas continua disponível no botão "Imprimir (diálogo do browser)".
+- O contentor da Portaria tem de conseguir chegar às impressoras na rede (mesma rede ou VLAN com rotas).
+
 ### Correções
 Só a administração pode editar, reabrir ou apagar registos. Na edição é possível corrigir horas e **reabrir** um registo fechado por engano. Cada registo mostra quem o abriu e quem deu a baixa.
 

@@ -11,12 +11,12 @@ from pydantic import BaseModel, Field
 import asyncio
 import mimetypes
 
-from . import __version__, auth, config, correio, database as db, importacao
+from . import __version__, auth, config, correio, database as db, importacao, impressao
 from .auth import exigir_admin, exigir_turno, utilizador_atual, utilizador_ativo
 from .consultas import SELECT_REGISTO, descrever_filtros, linha_resumo, procurar
 from .email_service import ErroEmail, enviar, separar_destinatarios
 from .relatorios import gerar_csv, gerar_html_email, gerar_pdf
-from .schemas import (TIPOS_LABEL, ChaveIn, Definicoes, EdificioIn, ImapIn, SequenciaChaves, Fecho, Filtros, Login, ModeloEnvioIn, MudarPassword,
+from .schemas import (TIPOS_LABEL, ChaveIn, Definicoes, EdificioIn, ImapIn, ImpressoraIn, PedidoImpressao, SequenciaChaves, Fecho, Filtros, Login, ModeloEnvioIn, MudarPassword,
                       NotasTurno, PedidoEmail, RegistoCriar, RegistoEditar, UtilizadorIn, ViaturaIn)
 
 STATIC_DIR = config.BASE_DIR / "static"
@@ -962,6 +962,120 @@ def email_teste(destinatario: Optional[str] = None, u: dict = Depends(exigir_adm
         raise HTTPException(status_code=502, detail=str(erro))
     _registar_envio(u["id"], "Teste", destinos, 0, True)
     return {"ok": True, "enviados_para": destinos}
+
+
+# ---------------------------------------------------------------- impressoras
+
+LARGURA_TALAO = {"talao80": 48, "talao58": 32}
+
+
+@app.get("/api/impressoras")
+def listar_impressoras(u: dict = Depends(utilizador_ativo)):
+    campos = "*" if u["perfil"] == "admin" else "id, nome, tipo, predefinida"
+    with db.ligacao() as conn:
+        filtro = "" if u["perfil"] == "admin" else "WHERE ativa = 1"
+        linhas = conn.execute(f"SELECT {campos} FROM impressoras {filtro} ORDER BY tipo, nome COLLATE NOCASE").fetchall()
+    return [dict(r) for r in linhas]
+
+
+@app.put("/api/impressoras", dependencies=[Depends(exigir_admin)])
+def guardar_impressora(i: ImpressoraIn):
+    porta = i.porta or (9100 if i.ligacao == "raw" or i.tipo != "a4" else 631)
+    if i.tipo != "a4" and i.ligacao != "raw":
+        raise HTTPException(status_code=422, detail="As impressoras de talões usam a ligação RAW (porta 9100).")
+    caminho = (i.caminho or "/ipp/print").strip()
+    if not caminho.startswith("/"):
+        caminho = "/" + caminho
+    valores = (i.nome.strip(), i.tipo, i.ligacao, i.host.strip(), porta, caminho, int(i.predefinida), int(i.ativa))
+    with db.ligacao() as conn:
+        if i.predefinida:   # só uma predefinida por tipo de papel (A4 ou talão)
+            grupo = ("a4",) if i.tipo == "a4" else ("talao80", "talao58")
+            conn.execute(f"UPDATE impressoras SET predefinida = 0 WHERE tipo IN ({','.join('?' * len(grupo))}) AND id <> ?",
+                         (*grupo, i.id or 0))
+        if i.id:
+            conn.execute("UPDATE impressoras SET nome=?, tipo=?, ligacao=?, host=?, porta=?, caminho=?, predefinida=?, ativa=? "
+                         "WHERE id=?", valores + (i.id,))
+            return {"ok": True, "id": i.id}
+        cur = conn.execute("INSERT INTO impressoras (nome, tipo, ligacao, host, porta, caminho, predefinida, ativa) "
+                           "VALUES (?,?,?,?,?,?,?,?)", valores)
+    return {"ok": True, "id": cur.lastrowid}
+
+
+@app.delete("/api/impressoras/{iid}", dependencies=[Depends(exigir_admin)])
+def apagar_impressora(iid: int):
+    with db.ligacao() as conn:
+        conn.execute("DELETE FROM impressoras WHERE id = ?", (iid,))
+    return {"ok": True}
+
+
+def _impressora(conn, iid: int) -> dict:
+    imp = conn.execute("SELECT * FROM impressoras WHERE id = ? AND ativa = 1", (iid,)).fetchone()
+    if not imp:
+        raise HTTPException(status_code=404, detail="Impressora não encontrada ou desativada.")
+    return dict(imp)
+
+
+@app.post("/api/impressoras/{iid}/testar", dependencies=[Depends(exigir_admin)])
+def testar_impressora(iid: int):
+    cfg = db.obter_definicoes()
+    empresa = cfg.get("empresa_nome") or ""
+    with db.ligacao() as conn:
+        imp = _impressora(conn, iid)
+    info = {}
+    try:
+        if imp["tipo"] == "a4" and imp["ligacao"] != "raw":
+            a = impressao.atributos_ipp(imp["host"], imp["porta"], imp["caminho"], imp["ligacao"] == "ipps", 8)
+            formatos = [f.lower() for f in a.get("document-format-supported", [])]
+            info = {"modelo": (a.get("printer-make-and-model") or [None])[0], "aceita_pdf": "application/pdf" in formatos}
+            if formatos and "application/pdf" not in formatos:
+                raise impressao.ErroImpressao("Esta impressora não aceita PDF por IPP. Experimente a ligação RAW (porta 9100).")
+        pdf = gerar_pdf([], "Página de teste da impressora", f"Impressora: {imp['nome']} ({imp['host']})", empresa) \
+            if imp["tipo"] == "a4" else None
+        talao = impressao.talao_teste(imp["nome"], empresa, LARGURA_TALAO.get(imp["tipo"], 48)) if imp["tipo"] != "a4" else None
+        impressao.imprimir(imp, pdf, talao, "Teste Portaria")
+    except impressao.ErroImpressao as erro:
+        raise HTTPException(status_code=502, detail=str(erro))
+    return {"ok": True, **info}
+
+
+@app.post("/api/impressoras/procurar", dependencies=[Depends(exigir_admin)])
+async def procurar_impressoras(rede: Optional[str] = None):
+    try:
+        r = await impressao.procurar(rede)
+    except impressao.ErroImpressao as erro:
+        raise HTTPException(status_code=422, detail=str(erro))
+    with db.ligacao() as conn:
+        existentes = {row[0] for row in conn.execute("SELECT host FROM impressoras")}
+    for p in r["impressoras"]:
+        p["ja_adicionada"] = p["host"] in existentes
+    return r
+
+
+@app.post("/api/imprimir")
+def imprimir_na_rede(pedido: PedidoImpressao, u: dict = Depends(utilizador_ativo)):
+    """Gera o documento no servidor e envia-o diretamente para a impressora escolhida."""
+    cfg = db.obter_definicoes()
+    empresa = cfg.get("empresa_nome") or ""
+    with db.ligacao() as conn:
+        imp = _impressora(conn, pedido.impressora_id)
+        largura = LARGURA_TALAO.get(imp["tipo"], 48)
+        if pedido.registo_id:
+            r = _obter(conn, pedido.registo_id)
+            titulo, descricao, itens = f"Registo n.º {r['id']}", TIPOS_LABEL.get(r["tipo"], ""), [r]
+            talao = impressao.talao_registo(r, empresa, largura)
+        else:
+            f = pedido.filtros or Filtros()
+            _, itens = procurar(conn, f)
+            titulo, descricao = _titulo(f), descrever_filtros(f)
+            linhas = [linha_resumo(x) for x in itens]
+            talao = impressao.talao_lista(titulo, descricao, linhas, len(itens),
+                                          sum(1 for x in itens if not x["hora_fim"]), empresa, largura)
+    pdf = gerar_pdf(itens, titulo, descricao, empresa) if imp["tipo"] == "a4" else None
+    try:
+        impressao.imprimir(imp, pdf, talao, f"Portaria - {titulo}")
+    except impressao.ErroImpressao as erro:
+        raise HTTPException(status_code=502, detail=str(erro))
+    return {"ok": True, "impressora": imp["nome"], "registos": len(itens)}
 
 
 # ---------------------------------------------------------- e-mail recebido

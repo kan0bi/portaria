@@ -152,7 +152,8 @@ async function carregar() {
       const dados = await obter(`/api/resumo?${filtros.toString()}`);
       if (formato === "a4") renderA4(info, dados); else renderTalaoLista(info, dados);
     }
-    if (params.get("auto") !== "0") setTimeout(() => window.print(), 400);
+    const temRede = await prepararImpressoraRede();
+    if (params.get("auto") !== "0" && !temRede) setTimeout(() => window.print(), 400);
   } catch (e) {
     folha.innerHTML = `<p style="color:#b42318">⚠️ ${esc(e.message)}</p>`;
   }
@@ -160,6 +161,7 @@ async function carregar() {
 
 function mudar(novo) {
   formato = novo;
+  if (impressoras.length) setTimeout(escolherImpressora, 0);
   params.set("formato", novo);
   params.set("auto", "0");
   history.replaceState(null, "", `?${params.toString()}`);
@@ -170,3 +172,57 @@ if (idRegisto) document.getElementById("btnA4").style.display = "none";
 document.getElementById("btn80").onclick = () => mudar("talao");
 document.getElementById("btn58").onclick = () => mudar("talao58");
 carregar();
+
+
+/* ---------------------------------------------- impressão direta em impressora de rede */
+let impressoras = [];
+
+async function prepararImpressoraRede() {
+  try { impressoras = await obter("/api/impressoras"); } catch (e) { impressoras = []; }
+  impressoras = impressoras.filter(i => i.ativa === undefined || i.ativa);
+  const barra = document.getElementById("barraRede");
+  if (!impressoras.length) { barra.hidden = true; return false; }
+  barra.hidden = false;
+  escolherImpressora();
+  return true;
+}
+
+function escolherImpressora() {
+  const talao = formato !== "a4";
+  const sel = document.getElementById("impressora");
+  const atual = sel.value;
+  const nomeTipo = { a4: "A4", talao80: "talão 80 mm", talao58: "talão 58 mm" };
+  // A4: documentos em folha; talões: só impressoras térmicas
+  const adequadas = impressoras.filter(i => (i.tipo === "a4") !== talao);
+  const outras = impressoras.filter(i => (i.tipo === "a4") === talao);
+  sel.innerHTML = adequadas.map(i => `<option value="${i.id}">${esc(i.nome)} (${nomeTipo[i.tipo]})${i.predefinida ? " ★" : ""}</option>`).join("") +
+    (outras.length ? `<optgroup label="Outro tipo de papel">${outras.map(i => `<option value="${i.id}">${esc(i.nome)} (${nomeTipo[i.tipo]})</option>`).join("")}</optgroup>` : "");
+  const pred = adequadas.find(i => i.predefinida) || adequadas[0];
+  if (atual && [...sel.options].some(o => o.value === atual)) sel.value = atual;
+  else if (pred) sel.value = String(pred.id);
+  document.getElementById("btnEnviar").focus();
+}
+
+function filtrosDaPagina() {
+  const f = {};
+  for (const [k, v] of params.entries()) {
+    if (["formato", "auto", "id"].includes(k) || !v) continue;
+    f[k] = k === "tipos" ? v.split(",") : k === "turno_id" || k === "vigilante_id" ? Number(v) : v;
+  }
+  return f;
+}
+
+document.getElementById("btnEnviar").onclick = async ev => {
+  const botao = ev.currentTarget, msg = document.getElementById("msgEnvio");
+  const id = Number(document.getElementById("impressora").value);
+  if (!id) return;
+  botao.disabled = true; msg.className = "msg"; msg.textContent = "A enviar…";
+  const corpo = idRegisto ? { impressora_id: id, registo_id: Number(idRegisto) } : { impressora_id: id, filtros: filtrosDaPagina() };
+  try {
+    const r = await fetch("/api/imprimir", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.detail || `Erro ${r.status}`);
+    msg.className = "msg ok"; msg.textContent = `Enviado para ${d.impressora}.`;
+  } catch (e) { msg.className = "msg erro"; msg.textContent = e.message; }
+  botao.disabled = false;
+};

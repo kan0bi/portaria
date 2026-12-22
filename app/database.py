@@ -160,6 +160,19 @@ CREATE TABLE IF NOT EXISTS emails_lidos (
     PRIMARY KEY (email_id, utilizador_id)
 );
 
+-- Impressoras de rede (impressão direta a partir do servidor)
+CREATE TABLE IF NOT EXISTS impressoras (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    nome         TEXT NOT NULL,
+    tipo         TEXT NOT NULL DEFAULT 'a4',        -- a4 | talao80 | talao58
+    ligacao      TEXT NOT NULL DEFAULT 'ipp',       -- ipp | ipps | raw
+    host         TEXT NOT NULL,
+    porta        INTEGER NOT NULL DEFAULT 631,
+    caminho      TEXT DEFAULT '/ipp/print',
+    predefinida  INTEGER NOT NULL DEFAULT 0,
+    ativa        INTEGER NOT NULL DEFAULT 1
+);
+
 CREATE TABLE IF NOT EXISTS envios_log (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     quando         TEXT NOT NULL,

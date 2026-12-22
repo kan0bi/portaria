@@ -20,6 +20,13 @@
     .barra-ecra .principal { background: #fff; color: #1e4a55; }
     .barra-ecra .sec { background: rgba(255,255,255,.15); color: #fff; }
     .barra-ecra span { opacity: .85; font-size: .9rem; margin-left: auto; }
+    .barra-rede { background: #163840; color: #fff; padding: .6rem 1rem; display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; position: sticky; top: 52px; }
+    .barra-rede select { font: inherit; padding: .5rem .6rem; border-radius: 4px; border: 0; min-width: 260px; }
+    .barra-rede button { font: inherit; font-weight: 600; border: 0; border-radius: 4px; padding: .55rem 1.1rem; cursor: pointer; background: #f2b33d; color: #1b2a30; }
+    .barra-rede button:disabled { opacity: .6; cursor: wait; }
+    .barra-rede[hidden] { display: none; }
+    .barra-rede .msg { font-size: .92rem; }
+    .barra-rede .msg.ok { color: #9be3b4; } .barra-rede .msg.erro { color: #ffb4ab; }
     .folha { background: #fff; margin: 1rem auto; box-shadow: 0 2px 12px rgba(0,0,0,.15); }
 
     /* ---------- A4 ---------- */
@@ -49,7 +56,7 @@
 
     @media print {
       body { background: #fff; }
-      .barra-ecra { display: none; }
+      .barra-ecra, .barra-rede { display: none !important; }
       .folha { margin: 0; box-shadow: none; }
       .a4 .folha { width: auto; min-height: 0; padding: 0; }
       .talao .folha { width: auto; padding: 0; }
@@ -61,12 +68,18 @@
 </head>
 <body>
   <div class="barra-ecra">
-    <button class="principal" onclick="window.print()">Imprimir</button>
+    <button class="principal" onclick="window.print()">Imprimir (diálogo do browser)</button>
     <button class="sec" id="btnA4">Formato A4</button>
     <button class="sec" id="btn80">Talão 80 mm</button>
     <button class="sec" id="btn58">Talão 58 mm</button>
     <button class="sec" onclick="window.close()">Fechar</button>
-    <span>Escolha a impressora de rede no diálogo de impressão do sistema.</span>
+    <span>O diálogo do browser imprime em qualquer impressora instalada neste computador.</span>
+  </div>
+  <div class="barra-rede hidden" id="barraRede" hidden>
+    <label for="impressora">Impressora de rede:</label>
+    <select id="impressora"></select>
+    <button id="btnEnviar">Enviar para a impressora</button>
+    <span class="msg" id="msgEnvio" role="status"></span>
   </div>
   <div class="folha" id="folha">A carregar…</div>
   <script src="/static/js/imprimir.js"></script>

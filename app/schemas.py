@@ -219,3 +219,21 @@ class SequenciaChaves(BaseModel):
     ate: int = Field(ge=0, le=99999)
     prefixo: Optional[str] = Field(default="", max_length=10)
     sala: Optional[str] = Field(default=None, max_length=120)
+
+
+class ImpressoraIn(BaseModel):
+    id: Optional[int] = None
+    nome: str = Field(min_length=1, max_length=80)
+    tipo: Literal["a4", "talao80", "talao58"] = "a4"
+    ligacao: Literal["ipp", "ipps", "raw"] = "ipp"
+    host: str = Field(min_length=1, max_length=120, pattern=r"^[A-Za-z0-9.\-]+$")
+    porta: Optional[int] = Field(default=None, ge=1, le=65535)
+    caminho: Optional[str] = Field(default="/ipp/print", max_length=120)
+    predefinida: bool = False
+    ativa: bool = True
+
+
+class PedidoImpressao(BaseModel):
+    impressora_id: int
+    registo_id: Optional[int] = None       # talão de um registo
+    filtros: Optional[Filtros] = None      # relatório (lista)

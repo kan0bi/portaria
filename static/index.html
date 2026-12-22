@@ -317,6 +317,7 @@
         <button data-sub="smtp">Servidor de e-mail</button>
         <button data-sub="frota">Frota</button>
         <button data-sub="chaves">Chaves</button>
+        <button data-sub="impressoras">Impressoras</button>
       </div>
 
       <div class="sub-vista ativa" id="sub-utilizadores">
@@ -443,6 +444,58 @@
             </div></div>
         </div>
       </div>
+      <div class="sub-vista" id="sub-impressoras">
+        <div class="duas-colunas">
+          <div>
+            <div class="bloco">
+              <h2>Impressoras da portaria</h2>
+              <p class="subtil">A aplicação envia os documentos diretamente do servidor para estas impressoras. Na página de impressão aparece o botão "Enviar para a impressora". O diálogo de impressão do browser continua disponível.</p>
+              <div class="lista-envios" id="listaImpressoras"></div>
+            </div>
+            <div class="bloco">
+              <h2>Procurar impressoras na rede</h2>
+              <p class="subtil">Pesquisa a rede local do servidor (portas 631 e 9100). Demora alguns segundos.</p>
+              <form id="formProcurarImp" class="linha-acoes" style="justify-content:flex-start; margin-top:0" autocomplete="off">
+                <input type="text" name="rede" placeholder="Rede (vazio = a do servidor), ex.: 192.168.1.0/24" style="max-width:340px">
+                <button class="btn primario">Procurar impressoras</button>
+              </form>
+              <div id="resultadoProcura" class="lista-envios" style="margin-top:1rem"></div>
+            </div>
+          </div>
+          <div class="bloco">
+            <h2 id="tituloFormImp">Adicionar impressora</h2>
+            <form id="formImpressora" class="grelha-form" autocomplete="off">
+              <input type="hidden" name="id">
+              <label class="campo largo">Nome <input type="text" name="nome" required placeholder="ex.: Receção A4, Talões portaria"></label>
+              <label class="campo">Tipo
+                <select name="tipo">
+                  <option value="a4">Folhas A4 (laser ou jato de tinta)</option>
+                  <option value="talao80">Talões térmicos 80 mm</option>
+                  <option value="talao58">Talões térmicos 58 mm</option>
+                </select>
+              </label>
+              <label class="campo">Ligação
+                <select name="ligacao">
+                  <option value="ipp">IPP (recomendado, porta 631)</option>
+                  <option value="ipps">IPPS seguro (porta 443 ou 631)</option>
+                  <option value="raw">RAW / JetDirect (porta 9100)</option>
+                </select>
+              </label>
+              <label class="campo">Endereço IP ou nome <input type="text" name="host" required placeholder="ex.: 192.168.1.40"></label>
+              <label class="campo">Porta <input type="number" name="porta" min="1" max="65535" placeholder="automática"></label>
+              <label class="campo largo campo-caminho">Caminho IPP <small>quase sempre /ipp/print</small><input type="text" name="caminho" value="/ipp/print"></label>
+              <label class="check largo"><input type="checkbox" name="predefinida"> Predefinida para este tipo de papel</label>
+              <label class="check largo"><input type="checkbox" name="ativa" checked> Disponível para impressão</label>
+              <div class="largo linha-acoes" style="margin-top:0">
+                <button type="reset" class="btn esq">Limpar</button>
+                <button type="submit" class="btn primario">Guardar impressora</button>
+              </div>
+            </form>
+            <p class="mini">As impressoras de talões usam ESC/POS pela porta 9100 (Epson, Star, Bixolon e a maioria das térmicas de rede). As impressoras A4 recebem PDF por IPP. Se uma impressora antiga não aceitar PDF, experimente a ligação RAW.</p>
+          </div>
+        </div>
+      </div>
+
       <div class="sub-vista" id="sub-chaves">
         <div class="bloco">
           <h2>Edifícios e cores das chaves</h2>
