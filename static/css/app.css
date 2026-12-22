@@ -76,6 +76,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .relogio-grande { font-family: var(--f-sinal); font-weight: 700; font-size: clamp(5rem, 12vw, 10rem); line-height: .9; font-variant-numeric: tabular-nums; }
 .relogio-grande .seg { color: var(--sinal); }
 .data-grande { font-size: 1.25rem; opacity: .85; margin-top: .6rem; }
+/* a data fica centrada por baixo do relógio */
+.bloco-relogio { display: flex; flex-direction: column; align-items: center; width: fit-content; text-align: center; }
 .guarita-painel .rodape { font-size: .9rem; opacity: .7; margin-bottom: 1.5rem; }
 
 .entrada-form { display: flex; align-items: center; justify-content: center; padding: 2rem; }
@@ -128,7 +130,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .principal { padding: 1.6rem 2.2rem 3rem; min-width: 0; }
 .cabecalho { display: flex; align-items: flex-end; justify-content: space-between; gap: 1rem; margin-bottom: 1.4rem; }
 .cabecalho h1 { font-family: var(--f-sinal); font-weight: 600; font-size: 2.1rem; line-height: 1; margin: 0; }
-.cabecalho .relogio { font-family: var(--f-sinal); font-weight: 600; font-size: 2.1rem; line-height: 1; font-variant-numeric: tabular-nums; text-align: right; }
+.cabecalho .relogio { font-family: var(--f-sinal); font-weight: 600; font-size: 2.1rem; line-height: 1; font-variant-numeric: tabular-nums; text-align: center; }
 .cabecalho .relogio small { display: block; font-family: var(--f-texto); font-weight: 400; font-size: .85rem; color: var(--tinta-2); margin-top: .25rem; }
 .vista { display: none; }
 .vista.ativa { display: block; }
@@ -500,3 +502,6 @@ table.dados .tipo-tag::before { content: ""; display: inline-block; width: 8px; 
 .guarita-painel .empresa { display: inline-flex; flex-direction: column; align-items: center; align-self: flex-start; }
 .guarita-painel .empresa .logo-entrada { margin-bottom: .5rem; }
 .guarita-painel .nome-app { font-family: var(--f-sinal); font-weight: 600; font-size: 1.9rem; letter-spacing: .08em; line-height: 1; text-align: center; }
+
+/* viaturas pessoais: número da etiqueta */
+.etq { display: inline-block; font-family: var(--f-sinal); font-weight: 600; font-size: .8rem; padding: .05rem .4rem; border-radius: .3rem; background: var(--sinal); color: var(--tinta); margin-top: .25rem; }

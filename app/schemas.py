@@ -9,7 +9,7 @@ TIPOS_LABEL = {
     "funcionario": "Funcionário",
     "viatura": "Viatura da frota",
     "visitante": "Visitante",
-    "troca": "Troca de viatura",
+    "troca": "Viatura pessoal",
     "chave": "Chave",
 }
 
@@ -32,6 +32,7 @@ class RegistoBase(BaseModel):
     modelo: Optional[str] = Field(default=None, max_length=80)
     matricula_pessoal: Optional[str] = Field(default=None, max_length=20)
     lugar: Optional[str] = Field(default=None, max_length=30)
+    etiqueta: Optional[str] = Field(default=None, max_length=30)
     km_saida: Optional[int] = Field(default=None, ge=0, le=9_999_999)
     km_entrada: Optional[int] = Field(default=None, ge=0, le=9_999_999)
     destino: Optional[str] = Field(default=None, max_length=200)

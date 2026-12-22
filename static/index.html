@@ -18,7 +18,7 @@
 <section class="ecra-entrada hidden" id="ecraEntrar">
   <div class="guarita-painel">
     <div class="empresa"><img class="logo-entrada" src="/static/img/logo.png" alt="Grupo Nova Imagem"><span class="nome-app">Portaria</span></div>
-    <div>
+    <div class="bloco-relogio">
       <div class="relogio-grande js-relogio-grande">--:--</div>
       <div class="data-grande js-data">&nbsp;</div>
     </div>
@@ -44,7 +44,7 @@
 <section class="ecra-entrada hidden" id="ecraPassword">
   <div class="guarita-painel">
     <div class="empresa"><img class="logo-entrada" src="/static/img/logo.png" alt="Grupo Nova Imagem"><span class="nome-app">Portaria</span></div>
-    <div><div class="relogio-grande js-relogio-grande">--:--</div><div class="data-grande js-data">&nbsp;</div></div>
+    <div class="bloco-relogio"><div class="relogio-grande js-relogio-grande">--:--</div><div class="data-grande js-data">&nbsp;</div></div>
     <div class="rodape">A palavra-passe é pessoal. Não a partilhe com outros vigilantes.</div>
   </div>
   <div class="entrada-form">
@@ -64,7 +64,7 @@
 <section class="ecra-entrada hidden" id="ecraTurno">
   <div class="guarita-painel">
     <div class="empresa"><img class="logo-entrada" src="/static/img/logo.png" alt="Grupo Nova Imagem"><span class="nome-app">Portaria</span></div>
-    <div><div class="relogio-grande js-relogio-grande">--:--</div><div class="data-grande js-data">&nbsp;</div></div>
+    <div class="bloco-relogio"><div class="relogio-grande js-relogio-grande">--:--</div><div class="data-grande js-data">&nbsp;</div></div>
     <div class="rodape">Todos os registos ficam associados ao seu número e ao seu turno.</div>
   </div>
   <div class="entrada-form">
@@ -122,8 +122,7 @@
           <button class="ativo" data-tipo="">Todos</button>
           <button data-tipo="funcionario">Funcionários</button>
           <button data-tipo="viatura">Viaturas</button>
-          <button data-tipo="visitante">Visitantes</button>
-          <button data-tipo="troca">Trocas</button>
+          <button data-tipo="troca">Viaturas pessoais</button>
           <button data-tipo="chave">Chaves</button>
         </div>
         <label class="pesquisa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
@@ -193,7 +192,7 @@
             <option value="funcionario">Funcionários</option>
             <option value="viatura">Viaturas da frota</option>
             <option value="visitante">Visitantes</option>
-            <option value="troca">Trocas de viatura</option>
+            <option value="troca">Viaturas pessoais</option>
             <option value="viatura,troca">Todas as viaturas</option>
             <option value="chave">Chaves</option>
           </select>
@@ -286,7 +285,7 @@
                 <label class="check"><input type="checkbox" name="tipo" value="funcionario" checked> Funcionários</label>
                 <label class="check"><input type="checkbox" name="tipo" value="viatura" checked> Viaturas da frota</label>
                 <label class="check"><input type="checkbox" name="tipo" value="visitante" checked> Clientes, freelancers e visitantes</label>
-                <label class="check"><input type="checkbox" name="tipo" value="troca" checked> Trocas de viatura de técnicos</label>
+                <label class="check"><input type="checkbox" name="tipo" value="troca" checked> Viaturas pessoais dos técnicos</label>
                 <label class="check"><input type="checkbox" name="tipo" value="chave" checked> Chaves das salas</label>
               </div>
               <label class="campo">Estado

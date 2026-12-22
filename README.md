@@ -1,6 +1,6 @@
 # Portaria & Receção — Registo de Entradas e Saídas
 
-Aplicação web para a intranet: controlo de **funcionários**, **viaturas da frota**, **clientes/freelancers/visitantes**, **trocas de viatura de técnicos** e **chaves das salas**. Inclui:
+Aplicação web para a intranet: controlo de **funcionários**, **viaturas da frota**, **viaturas pessoais dos técnicos** (com n.º de etiqueta) e **chaves das salas**. Inclui:
 - **Contas de vigilante** com número e palavra-passe, e **turnos** abertos e fechados pelo vigilante.
 - **Notas de passagem de turno**.
 - **Administração**: contas, turnos, servidor de e-mail, envios por e-mail e frota.
@@ -221,7 +221,9 @@ O e-mail inclui uma **tabela HTML no corpo** e, à escolha, **CSV** (abre direta
 
 ### Painel
 - **Régua do turno** no topo: linha temporal desde o início do turno, com cada movimento marcado e a hora atual a âmbar.
-- **4 botões grandes** para novos registos, com a contagem de cada tipo no interior ou fora. Atalhos de teclado: **F1** Funcionário, **F2** Viatura, **F3** Visitante, **F4** Troca.
+- **4 botões grandes** para novos registos (Funcionário, Viatura da frota, Viaturas pessoais, Chave de sala), com a contagem de cada tipo no interior ou fora. Atalhos de teclado: **F1** Funcionário, **F2** Viatura, **F3** Viaturas pessoais.
+- **Viaturas pessoais:** o técnico deixa o carro pessoal no parque e leva uma viatura da empresa; regista-se o **n.º da etiqueta** entregue (opcional, não pode estar repetido entre as viaturas pessoais em curso).
+- O registo de visitantes saiu do painel; os registos antigos de visitantes continuam no histórico e nos relatórios.
 - A data/hora de início é gravada automaticamente.
 - Cada linha "em curso" tem um botão verde para dar **baixa com 1 clique** (saída, regresso ou retorno). Nas viaturas abre-se uma pequena janela para os **km de entrada**, que são opcionais (basta carregar em Enter).
 - Indicadores: 🟢 **No interior / Viatura fora / Carro no parque** (em curso) e ⚪ **Concluído**.

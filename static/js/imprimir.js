@@ -10,7 +10,7 @@ const TIPOS = {
   funcionario: { titulo: "Funcionário", inicio: "Entrada", fim: "Saída" },
   viatura: { titulo: "Viatura da frota", inicio: "Saída", fim: "Regresso" },
   visitante: { titulo: "Visitante", inicio: "Entrada", fim: "Saída" },
-  troca: { titulo: "Troca de viatura", inicio: "Entrega", fim: "Retorno" },
+  troca: { titulo: "Viatura pessoal", inicio: "Entrega", fim: "Retorno" },
   chave: { titulo: "Chave de sala", inicio: "Entrega", fim: "Devolução" },
 };
 
@@ -108,6 +108,7 @@ function renderTalaoRegisto(info, r) {
     add("Entidade", r.empresa);
   } else if (r.tipo === "troca") {
     add("Viat. pessoal", r.matricula_pessoal);
+    add("Etiqueta", r.etiqueta);
     add("Lugar", r.lugar);
     add("Viat. empresa", r.matricula);
     add("Modelo", r.modelo);

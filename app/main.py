@@ -104,6 +104,8 @@ def _validar_e_preparar(dados: dict, tipo: str, conn, ignorar_id: Optional[int] 
     edificio_id = dados.pop("edificio_id", None)
     if dados.get("chave"):
         dados["chave"] = dados["chave"].strip().upper()
+    if dados.get("etiqueta"):
+        dados["etiqueta"] = dados["etiqueta"].strip().upper()
 
     obrigatorios = {
         "funcionario": [("nome", "Nome completo")],
@@ -121,7 +123,7 @@ def _validar_e_preparar(dados: dict, tipo: str, conn, ignorar_id: Optional[int] 
         "funcionario": {"nome", "departamento", "observacoes"},
         "viatura": {"nome", "matricula", "modelo", "km_saida", "km_entrada", "destino", "observacoes"},
         "visitante": {"nome", "categoria", "empresa", "documento", "pessoa_visitar", "departamento", "observacoes"},
-        "troca": {"nome", "matricula_pessoal", "lugar", "matricula", "modelo", "km_saida", "km_entrada", "observacoes"},
+        "troca": {"nome", "matricula_pessoal", "lugar", "etiqueta", "matricula", "modelo", "km_saida", "km_entrada", "observacoes"},
         "chave": {"nome", "chave", "departamento", "empresa", "observacoes"},
     }[tipo]
     for campo in list(dados.keys()):
@@ -189,6 +191,13 @@ def _validar_e_preparar(dados: dict, tipo: str, conn, ignorar_id: Optional[int] 
         if existe:
             raise HTTPException(status_code=409, detail=f"A viatura pessoal {dados['matricula_pessoal']} já está "
                                                         f"registada no parque (registo n.º {existe['id']}).")
+        if dados.get("etiqueta"):
+            existe = conn.execute(
+                f"SELECT id, nome FROM registos WHERE tipo='troca' AND hora_fim IS NULL "
+                f"AND UPPER(etiqueta) = ? {excluir}", [dados["etiqueta"]] + extra).fetchone()
+            if existe:
+                raise HTTPException(status_code=409, detail=f"A etiqueta {dados['etiqueta']} já está em uso por "
+                                                            f"{existe['nome']} (registo n.º {existe['id']}).")
     return dados
 
 

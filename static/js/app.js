@@ -154,12 +154,13 @@ const TIPOS = {
     ],
   },
   troca: {
-    titulo: "Troca de viatura de técnico", curto: "Troca", cor: "var(--troca)", tecla: "F4",
-    inicio: "Entrega", fim: "Retorno", acaoAbrir: "Registar troca", acaoFechar: "Registar retorno",
+    titulo: "Viatura pessoal", curto: "Viatura pessoal", cor: "var(--troca)", tecla: "F3",
+    inicio: "Entrega", fim: "Retorno", acaoAbrir: "Registar viatura pessoal", acaoFechar: "Registar retorno",
     estadoAtivo: "Carro no parque", contagem: "no parque",
     campos: [
       { n: "nome", l: "Nome do técnico", req: true, dl: "nome", largo: true },
       { n: "matricula_pessoal", l: "Matrícula da viatura pessoal", ajuda: "fica no parque", req: true, dl: "matricula_pessoal", mat: true },
+      { n: "etiqueta", l: "N.º da etiqueta", ajuda: "etiqueta entregue ao técnico" },
       { n: "lugar", l: "Lugar de estacionamento", ajuda: "opcional" },
       { n: "matricula", l: "Matrícula da viatura da empresa", req: true, t: "frota" },
       { n: "modelo", l: "Marca e modelo da viatura da empresa", dl: "modelo" },
@@ -182,7 +183,9 @@ const TIPOS = {
   },
 };
 const SUBTITULO = { funcionario: "Entrada", viatura: "Saída da viatura", visitante: "Entrada", troca: "Técnico deixa o carro", chave: "Entregar chave" };
-const TITULO_ACAO = { funcionario: "Funcionário", viatura: "Viatura da frota", visitante: "Visitante", troca: "Troca de carro", chave: "Chave de sala" };
+/* tipos com botão no painel (os visitantes saíram do painel; os registos antigos continuam no histórico) */
+const TIPOS_PAINEL = ["funcionario", "viatura", "troca", "chave"];
+const TITULO_ACAO = { funcionario: "Funcionário", viatura: "Viatura da frota", visitante: "Visitante", troca: "Viaturas pessoais", chave: "Chave de sala" };
 const chaveMini = (c, cor) => (c ? `<span class="chave-mini${cor ? " com-cor" : ""}" style="${cor ? varsCor(cor) : ""}">${esc(c)}</span>` : "—");
 
 function badgeEstado(r) {
@@ -399,13 +402,13 @@ function renderRegua(r) {
       <div class="regua-agora" style="left:${pos(agora)}%"><span>${hm(agora)}</span></div>
     </div>
     <div class="regua-legenda">
-      ${Object.values(TIPOS).map(t => `<span><i style="background:${t.cor}"></i>${esc(t.curto)}</span>`).join("")}
+      ${TIPOS_PAINEL.map(k => TIPOS[k]).map(t => `<span><i style="background:${t.cor}"></i>${esc(t.curto)}</span>`).join("")}
       <span><i style="background:var(--tinta-3)"></i>Saídas e regressos (por baixo da linha)</span>
     </div>`;
 }
 
 function renderAcoes(contagem) {
-  $("#acoesRegisto").innerHTML = Object.entries(TIPOS).map(([k, t]) => `
+  $("#acoesRegisto").innerHTML = TIPOS_PAINEL.map(k => [k, TIPOS[k]]).map(([k, t]) => `
     <button class="acao" style="--cor:${t.cor}" data-novo="${k}">
       <span class="ico">${ICONES[k]}</span>
       <span><b>${TITULO_ACAO[k]}</b><span>${SUBTITULO[k]}${t.tecla ? `<kbd>${t.tecla}</kbd>` : ""}</span></span>
@@ -416,7 +419,7 @@ function renderAcoes(contagem) {
 function textoPesquisavel(r) {
   return [r.nome, r.departamento, r.empresa, r.pessoa_visitar, r.matricula, r.matricula_pessoal,
     (r.matricula || "").replace(/-/g, ""), (r.matricula_pessoal || "").replace(/-/g, ""),
-    r.modelo, r.destino, r.lugar, r.documento, r.categoria, r.chave, r.observacoes]
+    r.modelo, r.destino, r.lugar, r.etiqueta, r.documento, r.categoria, r.chave, r.observacoes]
     .filter(Boolean).join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 
@@ -438,7 +441,7 @@ function linhaLivro(r) {
   const t = TIPOS[r.tipo];
   let placas = "";
   if (r.tipo === "viatura") placas = `<div>${mat(r.matricula)}</div>`;
-  if (r.tipo === "troca") placas = `<div>${mat(r.matricula)} frota</div><div>${mat(r.matricula_pessoal)} no parque</div>`;
+  if (r.tipo === "troca") placas = `<div>${mat(r.matricula)} frota</div><div>${mat(r.matricula_pessoal)} no parque</div>${r.etiqueta ? `<div><span class="etq">Etiqueta ${esc(r.etiqueta)}</span></div>` : ""}`;
   if (r.tipo === "chave") placas = `<div>${chaveMini(r.chave, r.chave_cor)} ${r.edificio ? `<span class="ed-nome" style="${varsCor(r.chave_cor)}">${esc(r.edificio)}</span>` : "chave"}</div>`;
   return `
     <div class="linha-livro" style="--cor:${t.cor}">
@@ -692,7 +695,7 @@ async function fecharRegisto(id) {
     return;
   }
   const lembrete = r.tipo === "troca"
-    ? `<div class="aviso" style="margin-bottom:1rem">${esc(r.nome)} devolve ${mat(r.matricula)} e leva a viatura pessoal ${mat(r.matricula_pessoal)}${r.lugar ? `, lugar ${esc(r.lugar)}` : ""}.</div>`
+    ? `<div class="aviso" style="margin-bottom:1rem">${esc(r.nome)} devolve ${mat(r.matricula)} e leva a viatura pessoal ${mat(r.matricula_pessoal)}${r.lugar ? `, lugar ${esc(r.lugar)}` : ""}${r.etiqueta ? `. Recolha a etiqueta n.º <b>${esc(r.etiqueta)}</b>` : ""}.</div>`
     : `<p style="margin-top:0">${mat(r.matricula)} ${esc(r.modelo || "")}, condutor ${esc(r.nome)}</p>`;
   abrirModal(esc(t.acaoFechar), `
     <form id="formFecho" autocomplete="off">
@@ -879,7 +882,7 @@ function linhaHistorico(r) {
   const t = TIPOS[r.tipo];
   let m = "";
   if (r.tipo === "viatura") m = mat(r.matricula);
-  if (r.tipo === "troca") m = `<div>${mat(r.matricula)}</div><div style="margin-top:.25rem">${mat(r.matricula_pessoal)}</div>`;
+  if (r.tipo === "troca") m = `<div>${mat(r.matricula)}</div><div style="margin-top:.25rem">${mat(r.matricula_pessoal)}</div>${r.etiqueta ? `<span class="etq">Etiq. ${esc(r.etiqueta)}</span>` : ""}`;
   if (r.tipo === "chave") m = `${chaveMini(r.chave, r.chave_cor)}${r.edificio ? `<div class="ed-nome" style="margin-top:.25rem;${varsCor(r.chave_cor)}">${esc(r.edificio)}</div>` : ""}`;
   const sala = r.tipo === "viatura" ? r.destino : r.departamento;
   const vig = r.fechado_por_nome && r.fechado_por_nome !== r.registado_por ? `${esc(r.registado_por || "—")}<br><span class="mini">baixa: ${esc(r.fechado_por_nome)}</span>` : esc(r.registado_por || "—");
@@ -1715,7 +1718,7 @@ function ligarEventos() {
   document.addEventListener("keydown", ev => {
     const modalAberto = !$("#modal").classList.contains("hidden");
     if (ev.key === "Escape" && modalAberto) fecharModal();
-    const atalhos = { F1: "funcionario", F2: "viatura", F3: "visitante", F4: "troca" };
+    const atalhos = { F1: "funcionario", F2: "viatura", F3: "troca" };
     if (atalhos[ev.key] && !modalAberto && !$("#app").classList.contains("hidden")) { ev.preventDefault(); abrirFormulario(atalhos[ev.key]); }
   });
 

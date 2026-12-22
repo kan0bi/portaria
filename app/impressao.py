@@ -210,7 +210,7 @@ ROTULOS = {
     "funcionario": ("FUNCIONÁRIO", "Entrada", "Saída"),
     "viatura": ("VIATURA DA FROTA", "Saída", "Regresso"),
     "visitante": ("VISITANTE", "Entrada", "Saída"),
-    "troca": ("TROCA DE VIATURA", "Entrega", "Retorno"),
+    "troca": ("VIATURA PESSOAL", "Entrega", "Retorno"),
     "chave": ("CHAVE", "Entrega", "Devolução"),
 }
 
@@ -239,7 +239,7 @@ def talao_registo(r: dict, empresa: str, largura: int) -> bytes:
         t.par("Matrícula", r.get("matricula")).par("Modelo", r.get("modelo")).par("Destino", r.get("destino"))
         t.par("Km saída", r.get("km_saida")).par("Km entrada", r.get("km_entrada"))
     elif tipo == "troca":
-        t.par("Viat. pessoal", r.get("matricula_pessoal")).par("Lugar", r.get("lugar"))
+        t.par("Viat. pessoal", r.get("matricula_pessoal")).par("Etiqueta", r.get("etiqueta")).par("Lugar", r.get("lugar"))
         t.par("Viat. empresa", r.get("matricula")).par("Modelo", r.get("modelo")).par("Km saída", r.get("km_saida"))
     elif tipo == "chave":
         t.par("Edifício", r.get("edificio")).par("Chave", r.get("chave")).par("Sala", r.get("departamento"))

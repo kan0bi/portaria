@@ -15,7 +15,7 @@ SELECT_REGISTO = (
 
 COLUNAS_PESQUISA_GLOBAL = (
     "nome", "categoria", "departamento", "empresa", "documento", "pessoa_visitar",
-    "matricula", "modelo", "matricula_pessoal", "lugar", "destino", "chave", "edificio", "observacoes",
+    "matricula", "modelo", "matricula_pessoal", "lugar", "etiqueta", "destino", "chave", "edificio", "observacoes",
 )
 
 
@@ -156,6 +156,8 @@ def linha_resumo(r: dict) -> dict:
             detalhes.append(r["empresa"])
     elif t == "troca":
         matricula = f"Frota: {r.get('matricula') or '—'} / Pessoal: {r.get('matricula_pessoal') or '—'}"
+        if r.get("etiqueta"):
+            detalhes.append(f"Etiqueta {r['etiqueta']}")
         if r.get("lugar"):
             detalhes.append(f"Lugar {r['lugar']}")
         if r.get("modelo"):
