@@ -143,12 +143,13 @@
         </label>
         <button class="btn primario" id="btnEntregarChave">Entregar chave</button>
       </div>
+      <div class="segmentos segmentos-edificios hidden" id="segEdificios"></div>
       <p class="subtil" style="margin:-.2rem 0 1rem">Toque numa chave do quadro para a entregar, ou numa chave entregue para registar a devolução.</p>
       <div class="quadro-chaves" id="quadroChaves"></div>
 
       <div class="livro-cabecalho" style="margin-top:2rem"><h2>Últimos movimentos de chaves</h2></div>
       <div class="tabela-wrap"><table class="dados">
-        <thead><tr><th>Chave</th><th>Sala</th><th>Entregue a</th><th>Entrega</th><th>Devolução</th><th>Duração</th><th>Vigilante</th></tr></thead>
+        <thead><tr><th>Chave</th><th>Edifício</th><th>Sala</th><th>Entregue a</th><th>Entrega</th><th>Devolução</th><th>Duração</th><th>Vigilante</th></tr></thead>
         <tbody id="corpoMovChaves"></tbody>
       </table></div>
     </section>
@@ -439,17 +440,55 @@
         </div>
       </div>
       <div class="sub-vista" id="sub-chaves">
-        <div class="duas-colunas">
-          <div class="tabela-wrap"><table class="dados">
-            <thead><tr><th>Chave</th><th>Sala</th><th>Descrição</th><th>Situação</th><th></th></tr></thead>
-            <tbody id="corpoChavesAdmin"></tbody>
-          </table></div>
+        <div class="bloco">
+          <h2>Edifícios e cores das chaves</h2>
+          <p class="subtil">Cada edifício tem a cor das etiquetas das suas chaves. A numeração é independente em cada edifício: a chave 1 do Edifício 6 e a chave 1 do Edifício 7 são chaves diferentes.</p>
+          <div class="lista-edificios" id="listaEdificios"></div>
+          <form id="formEdificio" class="form-edificio" autocomplete="off">
+            <input type="hidden" name="id">
+            <label class="campo">Nome do edifício <input type="text" name="nome" required placeholder="ex.: Edifício 6"></label>
+            <div class="campo"><span class="rotulo">Cor das etiquetas</span>
+              <div class="paleta" id="paletaCores"></div>
+            </div>
+            <label class="campo campo-ordem">Ordem <input type="number" name="ordem" min="0" placeholder="auto"></label>
+            <div class="linha-acoes" style="margin-top:0; align-self:end">
+              <button type="reset" class="btn">Limpar</button>
+              <button type="submit" class="btn primario" id="btnGuardarEdificio">Adicionar edifício</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="duas-colunas" style="margin-top:1.2rem">
           <div>
+            <div class="barra-resultados" style="margin-top:0">
+              <label class="campo" style="min-width:240px">Mostrar <select id="filtroEdificioAdmin" data-select-edificio="todos"></select></label>
+              <span class="subtil" id="contagemChavesAdmin"></span>
+            </div>
+            <div class="tabela-wrap"><table class="dados">
+              <thead><tr><th>Edifício</th><th>Chave</th><th>Sala</th><th>Descrição</th><th>Situação</th><th></th></tr></thead>
+              <tbody id="corpoChavesAdmin"></tbody>
+            </table></div>
+          </div>
+          <div>
+            <div class="bloco">
+              <h2>Criar chaves numeradas</h2>
+              <p class="subtil">Cria de uma vez as chaves de um edifício, por exemplo da 1 à 40. As que já existem ficam como estão.</p>
+              <form id="formSequencia" class="grelha-form" autocomplete="off">
+                <label class="campo largo">Edifício <select name="edificio_id" data-select-edificio="obrigatorio" required></select></label>
+                <label class="campo">Da chave <input type="number" name="de" min="0" value="1" required></label>
+                <label class="campo">Até à chave <input type="number" name="ate" min="0" required placeholder="ex.: 40"></label>
+                <label class="campo">Prefixo <small>opcional</small><input type="text" name="prefixo" class="input-chave" maxlength="10" placeholder="ex.: A"></label>
+                <label class="campo">Sala <small>opcional</small><input type="text" name="sala" list="dl-departamento"></label>
+                <div class="largo linha-acoes" style="margin-top:0"><button type="submit" class="btn primario">Criar chaves</button></div>
+              </form>
+            </div>
             <div class="bloco">
               <h2>Adicionar ou corrigir chave</h2>
               <p class="subtil">As chaves também entram no quadro automaticamente na primeira entrega.</p>
               <form id="formChave" class="grelha-form" autocomplete="off">
-                <label class="campo">Código da chave <input type="text" name="codigo" class="input-chave" required placeholder="ex.: S12"></label>
+                <input type="hidden" name="id">
+                <label class="campo largo">Edifício <select name="edificio_id" data-select-edificio="opcional"></select></label>
+                <label class="campo">Código da chave <input type="text" name="codigo" class="input-chave" required placeholder="ex.: 12"></label>
                 <label class="campo">Sala <input type="text" name="sala" list="dl-departamento" placeholder="ex.: Sala 12, Arquivo"></label>
                 <label class="campo largo">Descrição <small>opcional</small><input type="text" name="descricao" placeholder="ex.: cópia 2, gancho 14"></label>
                 <label class="check"><input type="checkbox" name="ativa" checked> Ativa no quadro</label>
@@ -458,22 +497,15 @@
             </div>
             <div class="bloco">
               <h2>Importar de um ficheiro CSV</h2>
-              <p class="subtil">Colunas reconhecidas pelo nome: <b>Código</b> (obrigatório), Sala, Descrição, Estado (Ativa/Inativa). Aceita CSV do Excel (separado por ponto e vírgula) ou por vírgulas. Antes de gravar, mostra o que vai ser importado.</p>
-              <div class="linha-acoes" style="justify-content:flex-start; margin-top:0">
+              <p class="subtil">Colunas reconhecidas pelo nome: Edifício, <b>Código</b> (obrigatório), Sala, Descrição, Estado (Ativa/Inativa). Os edifícios que ainda não existem são criados, com uma cor que pode mudar depois. Antes de gravar, mostra o que vai ser importado.</p>
+              <label class="campo">Edifício para as linhas sem coluna "Edifício" <select id="importEdificio" data-select-edificio="opcional"></select></label>
+              <div class="linha-acoes" style="justify-content:flex-start">
                 <label class="btn primario" style="cursor:pointer">Escolher ficheiro CSV<input type="file" accept=".csv,.txt,text/csv" data-importar="chaves" hidden></label>
                 <button type="button" class="btn" data-modelo-csv="chaves">Descarregar modelo</button>
                 <button type="button" class="btn" data-exportar-csv="chaves">Exportar o quadro</button>
               </div>
               <label class="check"><input type="checkbox" id="atualizar-chaves" checked> Atualizar as que já existem (só os campos preenchidos no ficheiro)</label>
-              <p class="mini" style="margin:.4rem 0 0">Exemplo: <code>Código;Sala;Descrição;Estado</code></p>
-            </div>
-            <div class="bloco">
-              <h2>Adicionar várias chaves</h2>
-              <p class="subtil">Uma chave por linha: código, ponto e vírgula, sala.</p>
-              <form id="formChavesLote" autocomplete="off">
-                <textarea name="linhas" rows="6" placeholder="S01; Sala de reuniões 1&#10;S02; Sala de reuniões 2&#10;ARQ; Arquivo"></textarea>
-                <div class="linha-acoes"><button class="btn primario">Adicionar ao quadro</button></div>
-              </form>
+              <p class="mini" style="margin:.4rem 0 0">Exemplo: <code>Edifício;Código;Sala;Descrição;Estado</code></p>
             </div>
           </div>
         </div>

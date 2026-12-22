@@ -16,7 +16,7 @@ from .auth import exigir_admin, exigir_turno, utilizador_atual, utilizador_ativo
 from .consultas import SELECT_REGISTO, descrever_filtros, linha_resumo, procurar
 from .email_service import ErroEmail, enviar, separar_destinatarios
 from .relatorios import gerar_csv, gerar_html_email, gerar_pdf
-from .schemas import (TIPOS_LABEL, ChaveIn, Definicoes, ImapIn, Fecho, Filtros, Login, ModeloEnvioIn, MudarPassword,
+from .schemas import (TIPOS_LABEL, ChaveIn, Definicoes, EdificioIn, ImapIn, SequenciaChaves, Fecho, Filtros, Login, ModeloEnvioIn, MudarPassword,
                       NotasTurno, PedidoEmail, RegistoCriar, RegistoEditar, UtilizadorIn, ViaturaIn)
 
 STATIC_DIR = config.BASE_DIR / "static"
@@ -101,6 +101,7 @@ def _validar_e_preparar(dados: dict, tipo: str, conn, ignorar_id: Optional[int] 
     """Regras por tipo + deteção de duplicados em curso."""
     dados["matricula"] = db.normalizar_matricula(dados.get("matricula"))
     dados["matricula_pessoal"] = db.normalizar_matricula(dados.get("matricula_pessoal"))
+    edificio_id = dados.pop("edificio_id", None)
     if dados.get("chave"):
         dados["chave"] = dados["chave"].strip().upper()
 
@@ -153,17 +154,33 @@ def _validar_e_preparar(dados: dict, tipo: str, conn, ignorar_id: Optional[int] 
             raise HTTPException(status_code=409, detail=f"A viatura {dados['matricula']} está marcada como inativa na frota.")
 
     if tipo == "chave":
-        existe = conn.execute(
-            f"SELECT id, nome, hora_inicio FROM registos WHERE tipo='chave' AND hora_fim IS NULL "
-            f"AND chave = ? {excluir}", [dados["chave"]] + extra).fetchone()
-        if existe:
-            raise HTTPException(status_code=409, detail=f"A chave {dados['chave']} já está entregue a {existe['nome']} "
-                                                        f"(registo n.º {existe['id']}). Registe primeiro a devolução.")
-        chave = conn.execute("SELECT sala, ativa FROM chaves WHERE codigo = ?", (dados["chave"],)).fetchone()
-        if chave and not chave["ativa"]:
-            raise HTTPException(status_code=409, detail=f"A chave {dados['chave']} está desativada no quadro de chaves.")
-        if chave and not dados.get("departamento"):
-            dados["departamento"] = chave["sala"]
+        edificio = None
+        if edificio_id:
+            edificio = conn.execute("SELECT * FROM edificios WHERE id = ?", (edificio_id,)).fetchone()
+            if not edificio:
+                raise HTTPException(status_code=422, detail="O edifício escolhido já não existe.")
+        elif conn.execute("SELECT COUNT(*) FROM edificios").fetchone()[0]:
+            raise HTTPException(status_code=422, detail="Escolha o edifício da chave.")
+        nome_chave = f"{dados['chave']} do {edificio['nome']}" if edificio else dados["chave"]
+        chave = conn.execute("SELECT * FROM chaves WHERE IFNULL(edificio_id, 0) = ? AND codigo = ? COLLATE NOCASE",
+                             (edificio_id or 0, dados["chave"])).fetchone()
+        if chave:
+            existe = conn.execute(
+                f"SELECT id, nome FROM registos WHERE tipo='chave' AND hora_fim IS NULL AND chave_id = ? {excluir}",
+                [chave["id"]] + extra).fetchone()
+            if existe:
+                raise HTTPException(status_code=409, detail=f"A chave {nome_chave} já está entregue a {existe['nome']} "
+                                                            f"(registo n.º {existe['id']}). Registe primeiro a devolução.")
+            if not chave["ativa"]:
+                raise HTTPException(status_code=409, detail=f"A chave {nome_chave} está desativada no quadro de chaves.")
+            if not dados.get("departamento"):
+                dados["departamento"] = chave["sala"]
+            chave_id = chave["id"]
+        else:  # chave nova: entra no quadro automaticamente
+            chave_id = conn.execute("INSERT INTO chaves (edificio_id, codigo, sala) VALUES (?,?,?)",
+                                    (edificio_id, dados["chave"], dados.get("departamento"))).lastrowid
+        dados["chave_id"] = chave_id
+        dados["edificio"] = edificio["nome"] if edificio else None
 
     if tipo == "troca":
         existe = conn.execute(
@@ -459,9 +476,6 @@ def criar(registo: RegistoCriar, u: dict = Depends(exigir_turno)):
             [tipo] + list(dados.values()))
         if tipo in ("viatura", "troca"):
             _atualizar_viatura(conn, dados["matricula"], dados.get("modelo"), dados.get("km_saida"))
-        if tipo == "chave":  # chaves novas entram no quadro automaticamente
-            conn.execute("INSERT INTO chaves (codigo, sala) VALUES (?, ?) ON CONFLICT(codigo) DO UPDATE SET "
-                         "sala = COALESCE(chaves.sala, excluded.sala)", (dados["chave"], dados.get("departamento")))
         return _obter(conn, cursor.lastrowid)
 
 
@@ -525,7 +539,7 @@ def sugestoes():
         resultado["matricula"] = [r[0] for r in conn.execute(
             "SELECT matricula FROM viaturas WHERE ativa = 1 ORDER BY matricula").fetchall()]
         resultado["chave"] = [r[0] for r in conn.execute(
-            "SELECT codigo FROM chaves WHERE ativa = 1 ORDER BY codigo").fetchall()]
+            "SELECT DISTINCT codigo FROM chaves WHERE ativa = 1 ORDER BY codigo").fetchall()]
     return resultado
 
 
@@ -572,22 +586,75 @@ def apagar_viatura(matricula: str):
 
 # --------------------------------------------------------------------- chaves
 
-@app.get("/api/chaves", dependencies=[Depends(utilizador_ativo)])
-def quadro_de_chaves():
-    """Todas as chaves do quadro, com quem as tem neste momento."""
+ORDEM_CHAVES = ("ORDER BY e.id IS NULL, e.ordem, e.nome COLLATE NOCASE, "
+                "(c.codigo GLOB '[0-9]*') DESC, CAST(c.codigo AS INTEGER), c.codigo COLLATE NOCASE")
+
+
+@app.get("/api/edificios", dependencies=[Depends(utilizador_ativo)])
+def listar_edificios():
     with db.ligacao() as conn:
         linhas = conn.execute(
-            "SELECT c.*, r.id AS registo_id, r.nome AS entregue_a, r.empresa AS entidade, r.hora_inicio AS desde, "
-            "(SELECT u.nome FROM utilizadores u WHERE u.id = r.criado_por) AS entregue_por "
-            "FROM chaves c LEFT JOIN registos r ON r.tipo = 'chave' AND r.hora_fim IS NULL AND r.chave = c.codigo "
-            "ORDER BY c.ativa DESC, c.sala COLLATE NOCASE, c.codigo").fetchall()
+            "SELECT e.*, (SELECT COUNT(*) FROM chaves c WHERE c.edificio_id = e.id) AS n_chaves, "
+            "(SELECT COUNT(*) FROM chaves c JOIN registos r ON r.chave_id = c.id AND r.tipo = 'chave' "
+            " AND r.hora_fim IS NULL WHERE c.edificio_id = e.id) AS n_entregues "
+            "FROM edificios e ORDER BY e.ordem, e.nome COLLATE NOCASE").fetchall()
     return [dict(r) for r in linhas]
 
 
-@app.get("/api/chaves/{codigo}", dependencies=[Depends(utilizador_ativo)])
-def obter_chave(codigo: str):
+@app.put("/api/edificios", dependencies=[Depends(exigir_admin)])
+def guardar_edificio(e: EdificioIn):
     with db.ligacao() as conn:
-        linha = conn.execute("SELECT * FROM chaves WHERE codigo = ?", (codigo.strip().upper(),)).fetchone()
+        outro = conn.execute("SELECT id FROM edificios WHERE nome = ? COLLATE NOCASE AND id <> ?",
+                             (e.nome, e.id or 0)).fetchone()
+        if outro:
+            raise HTTPException(status_code=409, detail=f"Já existe um edifício chamado {e.nome}.")
+        if e.id:
+            antigo = conn.execute("SELECT nome FROM edificios WHERE id = ?", (e.id,)).fetchone()
+            if not antigo:
+                raise HTTPException(status_code=404, detail="Edifício não encontrado.")
+            conn.execute("UPDATE edificios SET nome = ?, cor = ?, ordem = ? WHERE id = ?", (e.nome, e.cor.lower(), e.ordem, e.id))
+            # chaves ainda entregues passam a mostrar o nome novo
+            conn.execute("UPDATE registos SET edificio = ? WHERE tipo = 'chave' AND hora_fim IS NULL AND chave_id IN "
+                         "(SELECT id FROM chaves WHERE edificio_id = ?)", (e.nome, e.id))
+            return {"ok": True, "id": e.id}
+        ordem = e.ordem or conn.execute("SELECT IFNULL(MAX(ordem), 0) + 1 FROM edificios").fetchone()[0]
+        cur = conn.execute("INSERT INTO edificios (nome, cor, ordem) VALUES (?,?,?)", (e.nome, e.cor.lower(), ordem))
+    return {"ok": True, "id": cur.lastrowid}
+
+
+@app.delete("/api/edificios/{eid}", dependencies=[Depends(exigir_admin)])
+def apagar_edificio(eid: int, com_chaves: bool = False):
+    with db.ligacao() as conn:
+        n = conn.execute("SELECT COUNT(*) FROM chaves WHERE edificio_id = ?", (eid,)).fetchone()[0]
+        if n and not com_chaves:
+            raise HTTPException(status_code=409, detail=f"Este edifício tem {n} chave(s).")
+        if conn.execute("SELECT 1 FROM chaves c JOIN registos r ON r.chave_id = c.id AND r.tipo='chave' AND r.hora_fim IS NULL "
+                        "WHERE c.edificio_id = ?", (eid,)).fetchone():
+            raise HTTPException(status_code=409, detail="Há chaves deste edifício entregues. Registe as devoluções primeiro.")
+        conn.execute("DELETE FROM chaves WHERE edificio_id = ?", (eid,))
+        conn.execute("DELETE FROM edificios WHERE id = ?", (eid,))
+    return {"ok": True}
+
+
+@app.get("/api/chaves", dependencies=[Depends(utilizador_ativo)])
+def quadro_de_chaves():
+    """Todas as chaves do quadro, com o edifício e quem as tem neste momento."""
+    with db.ligacao() as conn:
+        linhas = conn.execute(
+            "SELECT c.*, e.nome AS edificio, e.cor AS cor, r.id AS registo_id, r.nome AS entregue_a, "
+            "r.empresa AS entidade, r.hora_inicio AS desde, "
+            "(SELECT u.nome FROM utilizadores u WHERE u.id = r.criado_por) AS entregue_por "
+            "FROM chaves c LEFT JOIN edificios e ON e.id = c.edificio_id "
+            "LEFT JOIN registos r ON r.tipo = 'chave' AND r.hora_fim IS NULL AND r.chave_id = c.id "
+            + ORDEM_CHAVES).fetchall()
+    return [dict(r) for r in linhas]
+
+
+@app.get("/api/chaves/procurar", dependencies=[Depends(utilizador_ativo)])
+def procurar_chave(codigo: str, edificio_id: Optional[int] = None):
+    with db.ligacao() as conn:
+        linha = conn.execute("SELECT * FROM chaves WHERE IFNULL(edificio_id, 0) = ? AND codigo = ? COLLATE NOCASE",
+                             (edificio_id or 0, codigo.strip().upper())).fetchone()
     if not linha:
         raise HTTPException(status_code=404, detail="Chave não registada no quadro.")
     return dict(linha)
@@ -597,19 +664,46 @@ def obter_chave(codigo: str):
 def guardar_chave(c: ChaveIn):
     codigo = c.codigo.strip().upper()
     with db.ligacao() as conn:
-        conn.execute("INSERT INTO chaves (codigo, sala, descricao, ativa) VALUES (?,?,?,?) "
-                     "ON CONFLICT(codigo) DO UPDATE SET sala=excluded.sala, descricao=excluded.descricao, "
-                     "ativa=excluded.ativa", (codigo, c.sala, c.descricao, 1 if c.ativa else 0))
-    return {"ok": True, "codigo": codigo}
+        if c.edificio_id and not conn.execute("SELECT 1 FROM edificios WHERE id = ?", (c.edificio_id,)).fetchone():
+            raise HTTPException(status_code=422, detail="O edifício escolhido não existe.")
+        outra = conn.execute("SELECT id FROM chaves WHERE IFNULL(edificio_id, 0) = ? AND codigo = ? COLLATE NOCASE AND id <> ?",
+                             (c.edificio_id or 0, codigo, c.id or 0)).fetchone()
+        if outra:
+            raise HTTPException(status_code=409, detail=f"A chave {codigo} já existe neste edifício.")
+        if c.id:
+            conn.execute("UPDATE chaves SET edificio_id=?, codigo=?, sala=?, descricao=?, ativa=? WHERE id=?",
+                         (c.edificio_id, codigo, c.sala, c.descricao, 1 if c.ativa else 0, c.id))
+            return {"ok": True, "id": c.id}
+        cur = conn.execute("INSERT INTO chaves (edificio_id, codigo, sala, descricao, ativa) VALUES (?,?,?,?,?)",
+                           (c.edificio_id, codigo, c.sala, c.descricao, 1 if c.ativa else 0))
+    return {"ok": True, "id": cur.lastrowid}
 
 
-@app.delete("/api/chaves/{codigo}", dependencies=[Depends(exigir_admin)])
-def apagar_chave(codigo: str):
+@app.post("/api/chaves/sequencia", dependencies=[Depends(exigir_admin)])
+def criar_sequencia(s: SequenciaChaves):
+    """Cria de uma vez as chaves numeradas de 'de' a 'ate' num edifício (salta as que já existem)."""
+    if s.ate < s.de or s.ate - s.de > 999:
+        raise HTTPException(status_code=422, detail="Intervalo inválido (máximo 1000 chaves de cada vez).")
+    prefixo = (s.prefixo or "").strip().upper()
+    criadas = 0
     with db.ligacao() as conn:
-        if conn.execute("SELECT 1 FROM registos WHERE tipo='chave' AND hora_fim IS NULL AND chave = ?",
-                        (codigo.strip().upper(),)).fetchone():
+        if s.edificio_id and not conn.execute("SELECT 1 FROM edificios WHERE id = ?", (s.edificio_id,)).fetchone():
+            raise HTTPException(status_code=422, detail="O edifício escolhido não existe.")
+        for n in range(s.de, s.ate + 1):
+            codigo = f"{prefixo}{n}"
+            if not conn.execute("SELECT 1 FROM chaves WHERE IFNULL(edificio_id,0) = ? AND codigo = ? COLLATE NOCASE",
+                                (s.edificio_id or 0, codigo)).fetchone():
+                conn.execute("INSERT INTO chaves (edificio_id, codigo, sala) VALUES (?,?,?)", (s.edificio_id, codigo, s.sala))
+                criadas += 1
+    return {"ok": True, "criadas": criadas, "existentes": s.ate - s.de + 1 - criadas}
+
+
+@app.delete("/api/chaves/{chave_id}", dependencies=[Depends(exigir_admin)])
+def apagar_chave(chave_id: int):
+    with db.ligacao() as conn:
+        if conn.execute("SELECT 1 FROM registos WHERE tipo='chave' AND hora_fim IS NULL AND chave_id = ?", (chave_id,)).fetchone():
             raise HTTPException(status_code=409, detail="Esta chave está entregue. Registe a devolução antes de a remover.")
-        conn.execute("DELETE FROM chaves WHERE codigo = ?", (codigo.strip().upper(),))
+        conn.execute("DELETE FROM chaves WHERE id = ?", (chave_id,))
     return {"ok": True}
 
 
@@ -619,6 +713,7 @@ class PedidoImportacao(BaseModel):
     conteudo: str = Field(max_length=3_000_000)
     atualizar: bool = True
     simular: bool = True
+    edificio_id: Optional[int] = None   # chaves: edifício para as linhas sem coluna "Edifício"
 
 
 @app.post("/api/importar/{tipo}", dependencies=[Depends(exigir_admin)])
@@ -626,7 +721,7 @@ def importar_csv(tipo: str, pedido: PedidoImportacao):
     if tipo not in ("viaturas", "chaves"):
         raise HTTPException(status_code=404, detail="Importação desconhecida.")
     try:
-        return importacao.importar(tipo, pedido.conteudo, pedido.atualizar, pedido.simular)
+        return importacao.importar(tipo, pedido.conteudo, pedido.atualizar, pedido.simular, pedido.edificio_id)
     except ValueError as erro:
         raise HTTPException(status_code=422, detail=str(erro))
 

@@ -446,3 +446,48 @@ table.dados .tipo-tag::before { content: ""; display: inline-block; width: 8px; 
 .anexos a { text-decoration: none; }
 @media (max-width: 1100px) { .correio { grid-template-columns: 1fr; } .correio-lista { max-height: 45vh; } }
 @media (prefers-reduced-motion: reduce) { .farol .luz, .nav-badge { animation: none; } }
+
+/* ================================================================ edifícios */
+.segmentos-edificios { margin: 0 0 1rem; flex-wrap: wrap; }
+.segmentos-edificios button { display: inline-flex; align-items: center; gap: .45rem; }
+.segmentos-edificios i { width: 12px; height: 12px; border-radius: 3px; background: var(--ed); border: 1px solid rgba(0,0,0,.2); }
+.grupo-edificio { margin-bottom: 1.2rem; }
+.grupo-edificio > header { display: flex; align-items: center; gap: .7rem; margin-bottom: .55rem; }
+.grupo-edificio > header h3 { font-family: var(--f-sinal); font-weight: 600; font-size: 1.35rem; margin: 0; }
+.grupo-edificio > header .amostra { width: 22px; height: 22px; border-radius: 5px; background: var(--ed); border: 1px solid rgba(0,0,0,.2); }
+.grupo-edificio .quadro-chaves { border-top: 4px solid var(--ed); }
+
+/* Etiqueta na cor do edifício = chave no quadro; contorno tracejado = gancho vazio (chave entregue) */
+.etiqueta-chave.com-cor { background: var(--ed); border-color: color-mix(in srgb, var(--ed) 80%, #000); color: var(--ed-txt); }
+.etiqueta-chave.com-cor::before { border-color: var(--ed-txt); background: #fff; opacity: .9; }
+.etiqueta-chave.com-cor .sala { color: var(--ed-txt); opacity: .85; }
+.etiqueta-chave.com-cor .situacao { color: var(--ed-txt); opacity: .9; }
+.etiqueta-chave.com-cor.entregue { background: #fff; color: var(--tinta); border: 2px dashed var(--ed); }
+.etiqueta-chave.com-cor.entregue::before { border-color: var(--ed); background: var(--papel); }
+.etiqueta-chave.com-cor.entregue .sala { color: var(--tinta-2); }
+.etiqueta-chave.com-cor.entregue .situacao { color: var(--tinta-2); opacity: 1; }
+.etiqueta-chave.com-cor.entregue .situacao b { color: var(--tinta); }
+
+.chave-mini.com-cor { background: var(--ed); color: var(--ed-txt); border-color: color-mix(in srgb, var(--ed) 75%, #000); }
+.ed-nome { font-size: .85rem; color: var(--tinta-2); white-space: nowrap; }
+.ed-nome::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; background: var(--ed); margin-right: .35rem; vertical-align: 0; border: 1px solid rgba(0,0,0,.2); }
+
+.lista-edificios { display: flex; flex-wrap: wrap; gap: .7rem; margin-bottom: 1.2rem; }
+.cartao-edificio { display: flex; align-items: center; gap: .8rem; border: 1px solid var(--linha); border-radius: var(--r-med); padding: .6rem .8rem .6rem .6rem; background: #fff; }
+.cartao-edificio .amostra { width: 44px; height: 44px; border-radius: 10px 10px 4px 4px; background: var(--ed); color: var(--ed-txt); display: grid; place-items: center; font-family: var(--f-sinal); font-weight: 700; font-size: 1.15rem; border: 1px solid rgba(0,0,0,.15); }
+.cartao-edificio b { display: block; }
+.cartao-edificio .mini { display: block; }
+.form-edificio { display: grid; grid-template-columns: minmax(180px, 1fr) minmax(280px, 2fr) 90px auto; gap: .8rem 1rem; align-items: start; padding-top: 1rem; border-top: 1px solid var(--linha-suave); }
+.paleta { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.paleta button { width: 34px; height: 34px; border-radius: 8px; border: 2px solid rgba(0,0,0,.15); cursor: pointer; padding: 0; }
+.paleta button.escolhida { outline: 3px solid var(--tinta); outline-offset: 2px; }
+.paleta input[type=color] { width: 44px; height: 38px; padding: 2px; border-radius: 8px; border: 1px solid #b9c5c1; background: #fff; cursor: pointer; }
+.campo-edificio { position: relative; }
+.campo-edificio select { padding-left: 2.6rem; }
+.campo-edificio .amostra-sel { position: absolute; left: .7rem; bottom: 13px; width: 22px; height: 22px; border-radius: 5px; background: var(--ed, #fff); border: 1px solid rgba(0,0,0,.25); pointer-events: none; }
+@media (max-width: 960px) { .form-edificio { grid-template-columns: 1fr; } }
+#quadroChaves { display: block; background: none; border: 0; padding: 0; }
+#quadroChaves > .livro-vazio { background: var(--superficie); border: 1px solid var(--linha); border-radius: var(--r-med); }
+.grupo-edificio .quadro-chaves { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: .8rem .7rem; padding: 1rem; }
+.grupo-edificio .etiqueta-chave { min-height: 118px; padding-top: 1.7rem; }
+.grupo-edificio .etiqueta-chave .codigo { font-size: 1.8rem; }

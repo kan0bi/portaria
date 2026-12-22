@@ -36,6 +36,7 @@ class RegistoBase(BaseModel):
     km_entrada: Optional[int] = Field(default=None, ge=0, le=9_999_999)
     destino: Optional[str] = Field(default=None, max_length=200)
     chave: Optional[str] = Field(default=None, max_length=30)
+    edificio_id: Optional[int] = None      # chaves: edifício a que a chave pertence
     observacoes: Optional[str] = Field(default=None, max_length=1000)
 
     @field_validator("*", mode="before")
@@ -175,6 +176,8 @@ class ModeloEnvioIn(BaseModel):
 
 
 class ChaveIn(BaseModel):
+    id: Optional[int] = None
+    edificio_id: Optional[int] = None
     codigo: str = Field(min_length=1, max_length=30)
     sala: Optional[str] = Field(default=None, max_length=120)
     descricao: Optional[str] = Field(default=None, max_length=200)
@@ -196,3 +199,23 @@ class ImapIn(BaseModel):
     imap_pasta: Optional[str] = Field(default="INBOX", max_length=200)
     imap_intervalo: int = Field(default=60, ge=30, le=3600)
     imap_verificar_cert: bool = True
+
+
+class EdificioIn(BaseModel):
+    id: Optional[int] = None
+    nome: str = Field(min_length=1, max_length=80)
+    cor: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
+    ordem: int = 0
+
+    @field_validator("nome", mode="before")
+    @classmethod
+    def limpar(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+
+class SequenciaChaves(BaseModel):
+    edificio_id: Optional[int] = None
+    de: int = Field(ge=0, le=99999)
+    ate: int = Field(ge=0, le=99999)
+    prefixo: Optional[str] = Field(default="", max_length=10)
+    sala: Optional[str] = Field(default=None, max_length=120)

@@ -60,6 +60,8 @@ CREATE TABLE IF NOT EXISTS registos (
     km_entrada        INTEGER,
     destino           TEXT,               -- viaturas: destino / motivo
     chave             TEXT,               -- chaves: código da chave entregue
+    chave_id          INTEGER,            -- chaves: referência ao quadro de chaves
+    edificio          TEXT,               -- chaves: nome do edifício no momento da entrega
     observacoes       TEXT,
     hora_inicio       TEXT NOT NULL,      -- entrada / saída da viatura / entrega do carro / entrega da chave
     hora_fim          TEXT,               -- saída / regresso / retorno / devolução da chave
@@ -70,12 +72,22 @@ CREATE TABLE IF NOT EXISTS registos (
     fechado_por       INTEGER REFERENCES utilizadores(id)
 );
 
--- Quadro de chaves das salas
+-- Edifícios (cada um com a cor das etiquetas das suas chaves)
+CREATE TABLE IF NOT EXISTS edificios (
+    id     INTEGER PRIMARY KEY AUTOINCREMENT,
+    nome   TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    cor    TEXT NOT NULL DEFAULT '#a3405f',
+    ordem  INTEGER NOT NULL DEFAULT 0
+);
+
+-- Quadro de chaves: o código é único dentro de cada edifício (a chave 1 pode existir em vários)
 CREATE TABLE IF NOT EXISTS chaves (
-    codigo     TEXT PRIMARY KEY COLLATE NOCASE,
-    sala       TEXT,
-    descricao  TEXT,
-    ativa      INTEGER NOT NULL DEFAULT 1
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    edificio_id  INTEGER REFERENCES edificios(id),
+    codigo       TEXT NOT NULL COLLATE NOCASE,
+    sala         TEXT,
+    descricao    TEXT,
+    ativa        INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE TABLE IF NOT EXISTS viaturas (
@@ -168,6 +180,8 @@ CREATE INDEX IF NOT EXISTS idx_registos_mat    ON registos(matricula);
 CREATE INDEX IF NOT EXISTS idx_registos_matp   ON registos(matricula_pessoal);
 CREATE INDEX IF NOT EXISTS idx_registos_turno  ON registos(turno_id);
 CREATE INDEX IF NOT EXISTS idx_registos_chave  ON registos(chave);
+CREATE INDEX IF NOT EXISTS idx_registos_chaveid ON registos(chave_id);
+CREATE UNIQUE INDEX IF NOT EXISTS ux_chaves_edificio_codigo ON chaves(IFNULL(edificio_id, 0), codigo COLLATE NOCASE);
 """
 
 FORMATO_DATA_HORA = "%Y-%m-%d %H:%M:%S"
@@ -244,7 +258,40 @@ def verificar_password(password: str, guardado: str) -> bool:
 
 # -------------------------------------------------------------- inicialização
 
+def _bloco_schema(nome: str) -> str:
+    inicio = SCHEMA.index(f"CREATE TABLE IF NOT EXISTS {nome} ")
+    return SCHEMA[inicio:SCHEMA.index(");", inicio) + 2]
+
+
 def _migrar(conn) -> None:
+    _migrar_registos(conn)
+    _migrar_chaves(conn)
+    # colunas acrescentadas em versões mais recentes
+    existentes = {r["name"] for r in conn.execute("PRAGMA table_info(registos)")}
+    for coluna, definicao in (("chave_id", "INTEGER"), ("edificio", "TEXT")):
+        if coluna not in existentes:
+            conn.execute(f"ALTER TABLE registos ADD COLUMN {coluna} {definicao}")
+    # registos de chaves antigos: liga-os à chave do quadro pelo código (chaves ainda sem edifício)
+    conn.execute("UPDATE registos SET chave_id = (SELECT c.id FROM chaves c WHERE c.codigo = registos.chave "
+                 "AND c.edificio_id IS NULL) WHERE tipo = 'chave' AND chave_id IS NULL AND chave IS NOT NULL")
+    conn.commit()
+
+
+def _migrar_chaves(conn) -> None:
+    """v1.2 → v1.3: a chave passa a ter um id e a pertencer a um edifício."""
+    colunas = {r["name"] for r in conn.execute("PRAGMA table_info(chaves)")}
+    if "id" in colunas:
+        return
+    print("[INFO] A atualizar o quadro de chaves (edifícios)…")
+    conn.commit()
+    conn.execute("ALTER TABLE chaves RENAME TO chaves_antigo")
+    conn.execute(_bloco_schema("chaves"))
+    conn.execute("INSERT INTO chaves (codigo, sala, descricao, ativa) SELECT codigo, sala, descricao, ativa FROM chaves_antigo")
+    conn.execute("DROP TABLE chaves_antigo")
+    conn.commit()
+
+
+def _migrar_registos(conn) -> None:
     """Bases de dados de versões anteriores: reconstrói a tabela de registos (novo tipo 'chave'
     e colunas de vigilante/turno), copiando todos os dados existentes."""
     sql = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='registos'").fetchone()[0]
@@ -255,9 +302,7 @@ def _migrar(conn) -> None:
     conn.commit()
     conn.execute("PRAGMA foreign_keys = OFF")
     conn.execute("ALTER TABLE registos RENAME TO registos_antigo")
-    inicio = SCHEMA.index("CREATE TABLE IF NOT EXISTS registos")
-    fim = SCHEMA.index(");", inicio) + 2
-    conn.execute(SCHEMA[inicio:fim])
+    conn.execute(_bloco_schema("registos"))
     novas = {r["name"] for r in conn.execute("PRAGMA table_info(registos)")}
     comuns = ", ".join(c for c in antigas if c in novas)
     conn.execute(f"INSERT INTO registos ({comuns}) SELECT {comuns} FROM registos_antigo")

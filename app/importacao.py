@@ -19,6 +19,7 @@ COLUNAS = {
     },
     "chaves": {
         "codigo": ("codigo", "chave", "codigo da chave", "n chave", "numero", "n.o", "no", "id"),
+        "edificio": ("edificio", "edificios", "bloco", "predio", "edif", "edificio/bloco"),
         "sala": ("sala", "local", "divisao", "espaco", "porta"),
         "descricao": ("descricao", "observacoes", "obs", "notas", "gancho"),
         "ativa": ("ativa", "ativo", "estado", "situacao"),
@@ -27,6 +28,7 @@ COLUNAS = {
 # Ordem assumida quando o ficheiro não tem cabeçalho
 ORDEM_SEM_CABECALHO = {"viaturas": ["matricula", "modelo", "km_atual", "ativa", "notas"],
                        "chaves": ["codigo", "sala", "descricao", "ativa"]}
+CORES_NOVOS_EDIFICIOS = ["#2f6db5", "#e0b81f", "#2e8b57", "#c0392b", "#e67e22", "#8e44ad", "#d35d9c", "#7f8c8d"]
 OBRIGATORIA = {"viaturas": "matricula", "chaves": "codigo"}
 MAX_LINHAS = 5000
 
@@ -102,41 +104,69 @@ def analisar(tipo: str, conteudo: str) -> dict:
             if len(chave) > 30:
                 erros.append({"linha": n, "erro": f"código demasiado longo: {chave}"}); continue
             reg = {"codigo": chave, "sala": dados.get("sala") or None, "descricao": dados.get("descricao") or None,
-                   "ativa": _ativa(dados.get("ativa", ""))}
-        if chave in vistos:
-            erros.append({"linha": n, "erro": f"repetida no ficheiro: {chave}"}); continue
-        vistos.add(chave)
+                   "ativa": _ativa(dados.get("ativa", "")), "edificio": (dados.get("edificio") or "").strip() or None}
+        identificador = (_norm(reg.get("edificio") or ""), chave)
+        if identificador in vistos:
+            nome = f"{chave} ({reg['edificio']})" if reg.get("edificio") else chave
+            erros.append({"linha": n, "erro": f"repetida no ficheiro: {nome}"}); continue
+        vistos.add(identificador)
         registos.append(reg)
     return {"registos": registos, "erros": erros, "com_cabecalho": tem_cabecalho,
             "colunas": sorted(set(mapa.values()))}
 
 
-def importar(tipo: str, conteudo: str, atualizar: bool, simular: bool) -> dict:
+def importar(tipo: str, conteudo: str, atualizar: bool, simular: bool, edificio_id: int | None = None) -> dict:
     r = analisar(tipo, conteudo)
-    tabela, pk = ("viaturas", "matricula") if tipo == "viaturas" else ("chaves", "codigo")
-    novas, atualizadas, ignoradas = [], [], []
+    novas, atualizadas, ignoradas, edificios_novos = [], [], [], []
     with db.ligacao() as conn:
-        for reg in r["registos"]:
-            existe = conn.execute(f"SELECT * FROM {tabela} WHERE {pk} = ?", (reg[pk],)).fetchone()
+        cache_edificios = {_norm(e["nome"]): e["id"] for e in conn.execute("SELECT id, nome FROM edificios")}
+        n_edificios = len(cache_edificios)
+        if tipo == "chaves" and edificio_id and edificio_id not in cache_edificios.values():
+            raise ValueError("O edifício escolhido não existe.")
+        for reg in [dict(x) for x in r["registos"]]:
+            if tipo == "viaturas":
+                existe = conn.execute("SELECT * FROM viaturas WHERE matricula = ?", (reg["matricula"],)).fetchone()
+                chave_bd = ("viaturas", "matricula = ?", [reg["matricula"]])
+                campos_reg = reg
+                ident = reg["matricula"]
+            else:
+                nome_ed = reg.pop("edificio", None)
+                eid = edificio_id
+                if nome_ed:
+                    eid = cache_edificios.get(_norm(nome_ed))
+                    if eid is None:
+                        edificios_novos.append(nome_ed)
+                        cor = CORES_NOVOS_EDIFICIOS[(n_edificios + len(edificios_novos) - 1) % len(CORES_NOVOS_EDIFICIOS)]
+                        eid = conn.execute("INSERT INTO edificios (nome, cor, ordem) VALUES (?, ?, "
+                                           "(SELECT IFNULL(MAX(ordem), 0) + 1 FROM edificios))", (nome_ed, cor)).lastrowid
+                        cache_edificios[_norm(nome_ed)] = eid
+                existe = conn.execute("SELECT * FROM chaves WHERE IFNULL(edificio_id, 0) = ? AND codigo = ? COLLATE NOCASE",
+                                      (eid or 0, reg["codigo"])).fetchone()
+                chave_bd = ("chaves", "id = ?", [existe["id"]] if existe else [])
+                campos_reg = {**reg, "edificio_id": eid}
+                ident = f"{reg['codigo']}@{eid or 0}"
             if existe and not atualizar:
-                ignoradas.append(reg[pk]); continue
-            (atualizadas if existe else novas).append(reg[pk])
+                ignoradas.append(ident); continue
+            (atualizadas if existe else novas).append(ident)
             if simular:
                 continue
+            tabela, onde, params = chave_bd
             if existe:
-                # Só substitui os campos que vêm preenchidos no ficheiro (e a coluna "ativa" se existir).
-                campos = {k: v for k, v in reg.items() if k != pk and (v is not None and v != "" or False)}
+                # Só substitui os campos que vêm preenchidos no ficheiro (e "ativa" se a coluna existir).
+                campos = {k: v for k, v in campos_reg.items()
+                          if k not in ("matricula", "codigo", "edificio_id") and v is not None and v != ""}
                 if "ativa" not in r["colunas"]:
                     campos.pop("ativa", None)
                 if campos:
-                    conn.execute(f"UPDATE {tabela} SET {', '.join(f'{k} = ?' for k in campos)} WHERE {pk} = ?",
-                                 list(campos.values()) + [reg[pk]])
+                    conn.execute(f"UPDATE {tabela} SET {', '.join(f'{k} = ?' for k in campos)} WHERE {onde}",
+                                 list(campos.values()) + params)
             else:
-                colunas = list(reg.keys())
+                colunas = list(campos_reg.keys())
                 conn.execute(f"INSERT INTO {tabela} ({', '.join(colunas)}) VALUES ({', '.join('?' * len(colunas))})",
-                             list(reg.values()))
+                             list(campos_reg.values()))
         if simular:
             conn.rollback()
+    exemplos = r["registos"][:8]
     return {"novas": len(novas), "atualizadas": len(atualizadas), "ignoradas": len(ignoradas),
-            "erros": r["erros"], "com_cabecalho": r["com_cabecalho"], "colunas": r["colunas"],
-            "exemplos": r["registos"][:8], "simulacao": simular}
+            "edificios_novos": sorted(set(edificios_novos)), "erros": r["erros"],
+            "com_cabecalho": r["com_cabecalho"], "colunas": r["colunas"], "exemplos": exemplos, "simulacao": simular}

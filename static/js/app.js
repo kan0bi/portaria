@@ -172,7 +172,8 @@ const TIPOS = {
     inicio: "Entrega", fim: "Devolução", acaoAbrir: "Entregar chave", acaoFechar: "Registar devolução",
     estadoAtivo: "Chave entregue", contagem: "entregues",
     campos: [
-      { n: "chave", l: "Chave", req: true, dl: "chave", cls: "input-chave" },
+      { n: "edificio_id", l: "Edifício", req: true, t: "edificio" },
+      { n: "chave", l: "Chave", req: true, dl: "chave-form", cls: "input-chave" },
       { n: "departamento", l: "Sala", dl: "departamento" },
       { n: "nome", l: "Entregue a", req: true, dl: "nome" },
       { n: "empresa", l: "Departamento ou empresa", dl: "empresa", ajuda: "opcional" },
@@ -182,7 +183,7 @@ const TIPOS = {
 };
 const SUBTITULO = { funcionario: "Entrada", viatura: "Saída da viatura", visitante: "Entrada", troca: "Técnico deixa o carro", chave: "Entregar chave" };
 const TITULO_ACAO = { funcionario: "Funcionário", viatura: "Viatura da frota", visitante: "Visitante", troca: "Troca de carro", chave: "Chave de sala" };
-const chaveMini = c => (c ? `<span class="chave-mini">${esc(c)}</span>` : "—");
+const chaveMini = (c, cor) => (c ? `<span class="chave-mini${cor ? " com-cor" : ""}" style="${cor ? varsCor(cor) : ""}">${esc(c)}</span>` : "—");
 
 function badgeEstado(r) {
   return r.hora_fim ? `<span class="estado fim">Concluído</span>` : `<span class="estado curso">${esc(TIPOS[r.tipo].estadoAtivo)}</span>`;
@@ -265,6 +266,7 @@ function entrarNaApp() {
   carregarPainel();
   correio.contagem = null;
   verificarCorreio();
+  carregarEdificios();
   if (ehAdmin()) api("GET", "/api/definicoes").then(c => {
     estado.destinatariosPadrao = c.email_destinatarios || "";
     if (!$("#formEmail").destinatarios.value) $("#formEmail").destinatarios.value = estado.destinatariosPadrao;
@@ -421,7 +423,7 @@ function linhaLivro(r) {
   let placas = "";
   if (r.tipo === "viatura") placas = `<div>${mat(r.matricula)}</div>`;
   if (r.tipo === "troca") placas = `<div>${mat(r.matricula)} frota</div><div>${mat(r.matricula_pessoal)} no parque</div>`;
-  if (r.tipo === "chave") placas = `<div>${chaveMini(r.chave)} chave</div>`;
+  if (r.tipo === "chave") placas = `<div>${chaveMini(r.chave, r.chave_cor)} ${r.edificio ? `<span class="ed-nome" style="${varsCor(r.chave_cor)}">${esc(r.edificio)}</span>` : "chave"}</div>`;
   return `
     <div class="linha-livro" style="--cor:${t.cor}">
       <div class="faixa"></div>
@@ -477,6 +479,12 @@ function htmlCampo(c, valor) {
   const v = valor == null ? "" : valor;
   const comum = `id="${id}" name="${c.n}" ${c.req ? "required" : ""}`;
   let input;
+  if (c.t === "edificio") {
+    const ed = edificioDe(v);
+    return `<label class="campo campo-edificio ${c.largo ? "largo" : ""}" for="${id}" style="${ed ? varsCor(ed.cor) : ""}">${rotulo}
+      <select ${comum}><option value="">Escolha o edifício</option>${estado.edificios.map(e => `<option value="${e.id}" ${String(e.id) === String(v) ? "selected" : ""}>${esc(e.nome)} (${esc(nomeCor(e.cor))})</option>`).join("")}</select>
+      <span class="amostra-sel"></span></label>`;
+  }
   if (c.t === "textarea") input = `<textarea ${comum} rows="2">${esc(v)}</textarea>`;
   else if (c.t === "select") input = `<select ${comum}>${c.opcoes.map(o => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
   else if (c.t === "number") input = `<input type="number" min="0" step="1" inputmode="numeric" ${comum} value="${esc(v)}">`;
@@ -485,7 +493,12 @@ function htmlCampo(c, valor) {
 }
 
 function abrirFormulario(tipo, registo = null, preenchido = {}) {
-  const t = TIPOS[tipo];
+  if (tipo === "chave" && !abrirFormulario.edificiosOk) {   // garante a lista de edifícios atualizada
+    carregarEdificios().then(() => { abrirFormulario.edificiosOk = true; abrirFormulario(tipo, registo, preenchido); abrirFormulario.edificiosOk = false; });
+    return;
+  }
+  const t0 = TIPOS[tipo];
+  const t = tipo === "chave" && !estado.edificios.length ? { ...t0, campos: t0.campos.filter(c => c.n !== "edificio_id") } : t0;
   const edicao = !!registo;
   if (!edicao && !estado.eu.turno && !ehAdmin()) { toast("Inicie o seu turno antes de fazer registos.", "erro"); return; }
   const campos = t.campos.map(c => htmlCampo(c, registo ? registo[c.n] : (preenchido[c.n] ?? (c.t === "select" ? c.opcoes[0] : ""))));
@@ -497,7 +510,7 @@ function abrirFormulario(tipo, registo = null, preenchido = {}) {
       ${registo.hora_fim ? `<label class="check largo"><input type="checkbox" name="reabrir"> Reabrir o registo (volta a ficar em curso)</label>` : ""}
       <p class="mini largo" style="margin:0">Registado por ${esc(registo.registado_por || "—")}${registo.fechado_por_nome ? `, baixa dada por ${esc(registo.fechado_por_nome)}` : ""}.</p>`);
   }
-  abrirModal(edicao ? `Editar registo n.º ${registo.id}` : esc(t.acaoAbrir === "Registar entrada" ? `${t.titulo}: registar entrada` : preenchido.chave ? `Entregar a chave ${preenchido.chave}` : t.acaoAbrir), `
+  abrirModal(edicao ? `Editar registo n.º ${registo.id}` : esc(t.acaoAbrir === "Registar entrada" ? `${t.titulo}: registar entrada` : preenchido.chave ? `Entregar a chave ${preenchido.chave}${edificioDe(preenchido.edificio_id) ? ` do ${edificioDe(preenchido.edificio_id).nome}` : ""}` : t.acaoAbrir), `
     <form id="formRegisto" autocomplete="off" novalidate>
       <div class="grelha-form">${campos.join("")}</div>
       ${edicao ? "" : `<p class="mini" style="margin:.9rem 0 0">A hora de ${esc(t.inicio.toLowerCase())} fica registada automaticamente (${hm(new Date())}), em nome de ${esc(estado.eu.nome)}.</p>`}
@@ -525,16 +538,34 @@ function abrirFormulario(tipo, registo = null, preenchido = {}) {
     });
   }
   const inpChave = form.elements.chave;
-  if (inpChave && !edicao) {
-    inpChave.addEventListener("change", async () => {
-      inpChave.value = inpChave.value.trim().toUpperCase();
-      if (!inpChave.value) return;
-      try {
-        const c = await api("GET", `/api/chaves/${encodeURIComponent(inpChave.value)}`);
-        if (c.sala && !form.elements.departamento.value) form.elements.departamento.value = c.sala;
-      } catch (e) { /* chave nova: entra no quadro automaticamente */ }
+  if (inpChave) {
+    const selEd = form.elements.edificio_id;
+    if (!$("#dl-chave-form")) document.body.insertAdjacentHTML("beforeend", '<datalist id="dl-chave-form"></datalist>');
+    const atualizarListaChaves = async () => {
+      if (!quadro.length) { try { quadro = await api("GET", "/api/chaves"); } catch (e) { /* opcional */ } }
+      const eid = selEd ? selEd.value : "";
+      $("#dl-chave-form").innerHTML = quadro.filter(c => c.ativa && !c.registo_id && String(c.edificio_id || "") === String(eid || ""))
+        .map(c => `<option value="${esc(c.codigo)}">${esc(c.sala || "")}</option>`).join("");
+    };
+    atualizarListaChaves();
+    if (selEd) selEd.addEventListener("change", () => {
+      const ed = edificioDe(selEd.value), label = selEd.closest(".campo-edificio");
+      label.setAttribute("style", ed ? varsCor(ed.cor) : "");
+      atualizarListaChaves();
+      if (!edicao) inpChave.focus();
     });
-    if (preenchido.chave) setTimeout(() => form.elements.nome.focus(), 60);
+    if (!edicao) {
+      inpChave.addEventListener("change", async () => {
+        inpChave.value = inpChave.value.trim().toUpperCase();
+        if (!inpChave.value) return;
+        try {
+          const c = await api("GET", `/api/chaves/procurar?${query({ codigo: inpChave.value, edificio_id: selEd ? selEd.value : "" })}`);
+          if (c.sala && !form.elements.departamento.value) form.elements.departamento.value = c.sala;
+        } catch (e) { /* chave nova: entra no quadro automaticamente */ }
+      });
+      if (preenchido.chave) setTimeout(() => form.elements.nome.focus(), 60);
+      else if (selEd && !selEd.value) setTimeout(() => selEd.focus(), 60);
+    }
   }
   if (edicao) $("#btnApagar").onclick = () => apagarRegisto(registo);
 
@@ -547,7 +578,7 @@ function abrirFormulario(tipo, registo = null, preenchido = {}) {
       let v = form.elements[c.n].value.trim();
       if (c.mat) v = normalizarMatricula(v);
       if (c.cls === "input-chave") v = v.toUpperCase();
-      corpo[c.n] = c.t === "number" ? (v === "" ? null : parseInt(v, 10)) : (v || null);
+      corpo[c.n] = c.t === "number" || c.t === "edificio" ? (v === "" ? null : parseInt(v, 10)) : (v || null);
     }
     const botao = $('button[type="submit"]', form);
     botao.disabled = true;
@@ -773,7 +804,7 @@ function linhaHistorico(r) {
   let m = "";
   if (r.tipo === "viatura") m = mat(r.matricula);
   if (r.tipo === "troca") m = `<div>${mat(r.matricula)}</div><div style="margin-top:.25rem">${mat(r.matricula_pessoal)}</div>`;
-  if (r.tipo === "chave") m = chaveMini(r.chave);
+  if (r.tipo === "chave") m = `${chaveMini(r.chave, r.chave_cor)}${r.edificio ? `<div class="ed-nome" style="margin-top:.25rem;${varsCor(r.chave_cor)}">${esc(r.edificio)}</div>` : ""}`;
   const sala = r.tipo === "viatura" ? r.destino : r.departamento;
   const vig = r.fechado_por_nome && r.fechado_por_nome !== r.registado_por ? `${esc(r.registado_por || "—")}<br><span class="mini">baixa: ${esc(r.fechado_por_nome)}</span>` : esc(r.registado_por || "—");
   return `<tr>
@@ -1064,23 +1095,75 @@ async function carregarViaturas() {
 }
 
 /* ================================================================= chaves */
-const filtroChaves = { estado: "", q: "" };
+const filtroChaves = { estado: "", q: "", edificio: "" };
 let quadro = [];
+estado.edificios = [];
+const PALETA = [
+  ["Azul", "#2f6db5"], ["Amarelo", "#e0b81f"], ["Verde", "#2e8b57"], ["Vermelho", "#c0392b"], ["Laranja", "#e67e22"],
+  ["Roxo", "#8e44ad"], ["Rosa", "#d35d9c"], ["Castanho", "#8b5a2b"], ["Cinzento", "#7f8c8d"], ["Preto", "#2b2b2b"], ["Branco", "#f4f4f4"],
+];
+const SEM_EDIFICIO = "#9aa5a8";
+
+function corTexto(hex) {
+  const h = (hex || "#888888").replace("#", "");
+  const [r, g, b] = [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16) / 255).map(c => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 0.4 ? "#1b2a30" : "#ffffff";
+}
+const varsCor = cor => `--ed:${cor || SEM_EDIFICIO};--ed-txt:${corTexto(cor || SEM_EDIFICIO)}`;
+const nomeCor = hex => (PALETA.find(([, c]) => c === (hex || "").toLowerCase()) || [hex])[0];
+function edificioDe(id) { return estado.edificios.find(e => e.id === Number(id)); }
+
+async function carregarEdificios() {
+  try { estado.edificios = await api("GET", "/api/edificios"); } catch (e) { estado.edificios = []; }
+  preencherSelectsEdificios();
+  return estado.edificios;
+}
+
+function preencherSelectsEdificios() {
+  $$("[data-select-edificio]").forEach(sel => {
+    const modo = sel.dataset.selectEdificio, atual = sel.value;
+    const opcoes = estado.edificios.map(e => `<option value="${e.id}">${esc(e.nome)} (${esc(nomeCor(e.cor))})</option>`).join("");
+    sel.innerHTML = (modo === "todos" ? `<option value="">Todos os edifícios</option><option value="0">Sem edifício</option>`
+      : modo === "opcional" ? `<option value="">Sem edifício</option>` : "") + opcoes;
+    if ([...sel.options].some(o => o.value === atual)) sel.value = atual;
+  });
+}
 
 async function carregarChaves() {
   try {
-    const [lista, mov] = await Promise.all([api("GET", "/api/chaves"), api("GET", "/api/registos?tipos=chave&limite=15")]);
+    const [lista, mov] = await Promise.all([api("GET", "/api/chaves"), api("GET", "/api/registos?tipos=chave&limite=15"), carregarEdificios()]);
     quadro = lista;
+    renderSegEdificios();
     renderQuadro();
     $("#corpoMovChaves").innerHTML = mov.itens.length ? mov.itens.map(r => `<tr>
-      <td>${chaveMini(r.chave)}</td><td>${esc(r.departamento || "")}</td>
+      <td>${chaveMini(r.chave, r.chave_cor)}</td><td>${r.edificio ? `<span class="ed-nome" style="${varsCor(r.chave_cor)}">${esc(r.edificio)}</span>` : ""}</td>
+      <td>${esc(r.departamento || "")}</td>
       <td><b>${esc(r.nome)}</b>${r.empresa ? `<div class="mini">${esc(r.empresa)}</div>` : ""}</td>
       <td class="num">${fmtDH(r.hora_inicio)}</td>
       <td class="num">${r.hora_fim ? fmtDH(r.hora_fim) : '<span class="estado curso" style="color:var(--chave)">Por devolver</span>'}</td>
       <td class="num">${duracao(r.hora_inicio, r.hora_fim)}</td>
       <td>${esc(r.registado_por || "—")}${r.fechado_por_nome && r.fechado_por_nome !== r.registado_por ? `<div class="mini">devolução: ${esc(r.fechado_por_nome)}</div>` : ""}</td></tr>`).join("")
-      : `<tr><td colspan="7" class="subtil">Ainda não há movimentos de chaves.</td></tr>`;
+      : `<tr><td colspan="8" class="subtil">Ainda não há movimentos de chaves.</td></tr>`;
   } catch (e) { if (e.status !== 401) toast(e.message, "erro"); }
+}
+
+function renderSegEdificios() {
+  const seg = $("#segEdificios");
+  const temSem = quadro.some(c => !c.edificio_id && (c.ativa || ehAdmin()));
+  seg.classList.toggle("hidden", estado.edificios.length < 2 && !(estado.edificios.length && temSem));
+  if (filtroChaves.edificio && filtroChaves.edificio !== "0" && !edificioDe(filtroChaves.edificio)) filtroChaves.edificio = "";
+  seg.innerHTML = `<button data-edificio="" class="${filtroChaves.edificio === "" ? "ativo" : ""}">Todos os edifícios</button>` +
+    estado.edificios.map(e => `<button data-edificio="${e.id}" style="${varsCor(e.cor)}" class="${filtroChaves.edificio === String(e.id) ? "ativo" : ""}"><i></i>${esc(e.nome)}</button>`).join("") +
+    (temSem ? `<button data-edificio="0" style="${varsCor(SEM_EDIFICIO)}" class="${filtroChaves.edificio === "0" ? "ativo" : ""}"><i></i>Sem edifício</button>` : "");
+}
+
+function etiquetaChave(c) {
+  return `<button class="etiqueta-chave com-cor ${c.registo_id ? "entregue" : ""} ${c.ativa ? "" : "inativa"}" style="${varsCor(c.cor)}" data-chave='${esc(JSON.stringify(c))}'
+      aria-label="Chave ${esc(c.codigo)}${c.edificio ? ` do ${esc(c.edificio)}` : ""}${c.sala ? `, ${esc(c.sala)}` : ""}${c.registo_id ? `, entregue a ${esc(c.entregue_a)}` : ", no quadro"}">
+      <span class="codigo">${esc(c.codigo)}</span>
+      <span class="sala">${esc(c.sala || c.descricao || "")}</span>
+      <span class="situacao">${!c.ativa ? "Desativada" : c.registo_id ? `<b>${esc(c.entregue_a)}</b>há ${duracao(c.desde)}` : "No quadro"}</span>
+    </button>`;
 }
 
 function renderQuadro() {
@@ -1088,57 +1171,100 @@ function renderQuadro() {
   const visiveis = quadro.filter(c => c.ativa || ehAdmin());
   const entregues = visiveis.filter(c => c.registo_id).length;
   $("#contadorChaves").textContent = visiveis.length ? `${entregues} de ${visiveis.length} entregues` : "";
+  if (!visiveis.length) {
+    $("#quadroChaves").innerHTML = `<div class="livro-vazio"><b>O quadro de chaves está vazio</b>
+      Use "Entregar chave" e a chave entra no quadro automaticamente.${ehAdmin() ? " Também pode criar os edifícios e as chaves em Administração, Chaves." : ""}</div>`;
+    return;
+  }
   const lista = visiveis.filter(c => {
     if (filtroChaves.estado === "quadro" && c.registo_id) return false;
     if (filtroChaves.estado === "entregue" && !c.registo_id) return false;
-    const txt = [c.codigo, c.sala, c.descricao, c.entregue_a, c.entidade].filter(Boolean).join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    if (filtroChaves.edificio !== "" && String(c.edificio_id || 0) !== filtroChaves.edificio) return false;
+    const txt = [c.codigo, c.sala, c.descricao, c.entregue_a, c.entidade, c.edificio].filter(Boolean).join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
     return termos.every(t => txt.includes(t));
   });
-  if (!visiveis.length) {
-    $("#quadroChaves").innerHTML = `<div class="livro-vazio" style="grid-column:1/-1"><b>O quadro de chaves está vazio</b>
-      Use "Entregar chave" e a chave entra no quadro automaticamente.${ehAdmin() ? " Também pode adicionar todas as chaves em Administração, Chaves." : ""}</div>`;
-    return;
+  if (!lista.length) { $("#quadroChaves").innerHTML = `<div class="livro-vazio"><b>Sem resultados</b>Nenhuma chave corresponde à pesquisa.</div>`; return; }
+  // agrupa por edifício, mantendo a ordem do servidor
+  const grupos = [];
+  for (const c of lista) {
+    const chave = c.edificio_id || 0;
+    let g = grupos.find(x => x.id === chave);
+    if (!g) grupos.push(g = { id: chave, nome: c.edificio || "Sem edifício", cor: c.cor || SEM_EDIFICIO, chaves: [] });
+    g.chaves.push(c);
   }
-  $("#quadroChaves").innerHTML = lista.length ? lista.map(c => `
-    <button class="etiqueta-chave ${c.registo_id ? "entregue" : ""} ${c.ativa ? "" : "inativa"}" data-chave='${esc(JSON.stringify(c))}'
-      aria-label="Chave ${esc(c.codigo)}${c.sala ? `, ${esc(c.sala)}` : ""}${c.registo_id ? `, entregue a ${esc(c.entregue_a)}` : ", no quadro"}">
-      <span class="codigo">${esc(c.codigo)}</span>
-      <span class="sala">${esc(c.sala || c.descricao || "")}</span>
-      <span class="situacao">${!c.ativa ? "Desativada" : c.registo_id ? `<b>${esc(c.entregue_a)}</b>há ${duracao(c.desde)}` : "No quadro"}</span>
-    </button>`).join("")
-    : `<div class="livro-vazio" style="grid-column:1/-1"><b>Sem resultados</b>Nenhuma chave corresponde à pesquisa.</div>`;
+  $("#quadroChaves").innerHTML = grupos.map(g => {
+    const todas = visiveis.filter(c => (c.edificio_id || 0) === g.id);
+    const n = todas.filter(c => c.registo_id).length;
+    return `<section class="grupo-edificio" style="${varsCor(g.cor)}">
+      <header><span class="amostra"></span><h3>${esc(g.nome)}</h3><span class="subtil">${n ? `${n} de ${todas.length} entregues` : `${todas.length} chaves, todas no quadro`}</span></header>
+      <div class="quadro-chaves">${g.chaves.map(etiquetaChave).join("")}</div>
+    </section>`;
+  }).join("");
 }
 
 function acaoChave(c) {
-  if (!c.ativa) { toast(`A chave ${c.codigo} está desativada.`, "erro"); return; }
-  if (!c.registo_id) { abrirFormulario("chave", null, { chave: c.codigo, departamento: c.sala || "" }); return; }
-  abrirModal(`Devolução da chave ${esc(c.codigo)}`, `
-    <p style="margin-top:0">${chaveMini(c.codigo)} ${esc(c.sala || "")}</p>
+  const nome = `${c.codigo}${c.edificio ? ` do ${c.edificio}` : ""}`;
+  if (!c.ativa) { toast(`A chave ${nome} está desativada.`, "erro"); return; }
+  if (!c.registo_id) { abrirFormulario("chave", null, { chave: c.codigo, departamento: c.sala || "", edificio_id: c.edificio_id || "" }); return; }
+  abrirModal(`Devolução da chave ${esc(nome)}`, `
+    <p style="margin-top:0">${chaveMini(c.codigo, c.cor)} ${c.edificio ? `<span class="ed-nome" style="${varsCor(c.cor)}">${esc(c.edificio)}</span>` : ""} ${esc(c.sala || "")}</p>
     <p>Entregue a <b>${esc(c.entregue_a)}</b>${c.entidade ? ` (${esc(c.entidade)})` : ""} às ${esc(fmtHora(c.desde))}, há ${duracao(c.desde)}${c.entregue_por ? `, por ${esc(c.entregue_por)}` : ""}.</p>
     <div class="linha-acoes">
       <button class="btn" data-cancelar>Cancelar</button>
       <button class="btn saida grande" id="btnDevolver">${ICONES.certo}Registar devolução</button>
-    </div>`, { estreita: true, cor: "var(--chave)" });
+    </div>`, { estreita: true, cor: c.cor || "var(--chave)" });
   $("#modalCorpo [data-cancelar]").onclick = fecharModal;
   $("#btnDevolver").onclick = async () => {
     try {
       await api("POST", `/api/registos/${c.registo_id}/fechar`, {});
-      toast(`Chave ${c.codigo} devolvida por ${c.entregue_a}.`, "ok");
+      toast(`Chave ${nome} devolvida por ${c.entregue_a}.`, "ok");
       fecharModal(); atualizarTudo();
     } catch (e) { toast(e.message, "erro"); }
   };
 }
 
+/* ---------------------------------------------------- administração: chaves */
+let cacheChavesAdmin = [];
+
 async function carregarChavesAdmin() {
-  try {
-    const lista = await api("GET", "/api/chaves");
-    $("#corpoChavesAdmin").innerHTML = lista.length ? lista.map(c => `<tr>
-      <td>${chaveMini(c.codigo)}</td><td>${esc(c.sala || "")}</td><td class="det">${esc(c.descricao || "")}</td>
+  await carregarEdificios();
+  renderEdificiosAdmin();
+  try { cacheChavesAdmin = await api("GET", "/api/chaves"); } catch (e) { toast(e.message, "erro"); return; }
+  renderChavesAdmin();
+}
+
+function renderEdificiosAdmin() {
+  $("#listaEdificios").innerHTML = estado.edificios.length ? estado.edificios.map(e => `
+    <div class="cartao-edificio" style="${varsCor(e.cor)}">
+      <span class="amostra">1</span>
+      <div><b>${esc(e.nome)}</b><span class="mini">${esc(nomeCor(e.cor))}, ${e.n_chaves} chave(s)${e.n_entregues ? `, ${e.n_entregues} entregue(s)` : ""}</span></div>
+      <button class="btn peq" data-edificio-editar='${esc(JSON.stringify(e))}'>Editar</button>
+      <button class="btn peq perigo" data-edificio-apagar='${esc(JSON.stringify(e))}'>Remover</button>
+    </div>`).join("")
+    : `<p class="subtil" style="margin:0">Ainda não há edifícios. Adicione o primeiro abaixo, por exemplo "Edifício 6" com a cor azul.</p>`;
+}
+
+function renderChavesAdmin() {
+  const filtro = $("#filtroEdificioAdmin").value;
+  const lista = cacheChavesAdmin.filter(c => filtro === "" || String(c.edificio_id || 0) === filtro);
+  $("#contagemChavesAdmin").textContent = `${lista.length} chave(s)`;
+  $("#corpoChavesAdmin").innerHTML = lista.length ? lista.map(c => `<tr>
+      <td>${c.edificio ? `<span class="ed-nome" style="${varsCor(c.cor)}">${esc(c.edificio)}</span>` : '<span class="subtil">Sem edifício</span>'}</td>
+      <td>${chaveMini(c.codigo, c.cor)}</td><td>${esc(c.sala || "")}</td><td class="det">${esc(c.descricao || "")}</td>
       <td>${!c.ativa ? '<span class="estado fim">Desativada</span>' : c.registo_id ? `<span class="estado curso" style="color:var(--chave)">Com ${esc(c.entregue_a)}</span>` : '<span class="estado fim">No quadro</span>'}</td>
       <td class="acoes"><button class="btn peq" data-chave-editar='${esc(JSON.stringify(c))}'>Editar</button>
-        <button class="btn peq perigo" data-chave-apagar="${esc(c.codigo)}">Remover</button></td></tr>`).join("")
-      : `<tr><td colspan="5" class="subtil">Ainda sem chaves. Adicione-as ao lado.</td></tr>`;
-  } catch (e) { toast(e.message, "erro"); }
+        <button class="btn peq perigo" data-chave-apagar='${esc(JSON.stringify({ id: c.id, codigo: c.codigo, edificio: c.edificio }))}'>Remover</button></td></tr>`).join("")
+    : `<tr><td colspan="6" class="subtil">Sem chaves${filtro !== "" ? " neste edifício" : ""}. Use "Criar chaves numeradas" ao lado.</td></tr>`;
+}
+
+function montarPaleta(corAtual) {
+  const f = $("#formEdificio");
+  const atual = (corAtual || PALETA[0][1]).toLowerCase();
+  $("#paletaCores").innerHTML = PALETA.map(([nome, cor]) =>
+    `<button type="button" title="${nome}" aria-label="${nome}" data-cor="${cor}" style="background:${cor}" class="${cor === atual ? "escolhida" : ""}"></button>`).join("") +
+    `<input type="color" name="cor" value="${atual}" title="Outra cor" aria-label="Escolher outra cor">`;
+  $$("#paletaCores [data-cor]").forEach(b => b.onclick = () => { f.cor.value = b.dataset.cor; montarPaleta(b.dataset.cor); });
+  f.cor.oninput = () => $$("#paletaCores [data-cor]").forEach(b => b.classList.toggle("escolhida", b.dataset.cor === f.cor.value.toLowerCase()));
 }
 
 /* ================================================================= e-mail */
@@ -1282,7 +1408,7 @@ function dadosImap() {
 /* ========================================================= importação CSV */
 const MODELOS_CSV = {
   viaturas: "Matrícula;Marca e modelo;Km;Estado;Notas\nAA-12-BB;Renault Clio;45210;Ativa;\nCC-34-DD;Peugeot Partner;88020;Ativa;Técnicos\n",
-  chaves: "Código;Sala;Descrição;Estado\nS01;Sala de reuniões 1;;Ativa\nARQ;Arquivo;gancho 14;Ativa\n",
+  chaves: "Edifício;Código;Sala;Descrição;Estado\nEdifício 6;1;Sala 6.01;;Ativa\nEdifício 6;2;Sala 6.02;;Ativa\nEdifício 7;1;Receção;gancho 14;Ativa\n",
 };
 
 function descarregarTexto(nome, texto) {
@@ -1298,7 +1424,7 @@ async function exportarLista(tipo) {
     const lista = await api("GET", tipo === "viaturas" ? "/api/viaturas" : "/api/chaves");
     const linhas = tipo === "viaturas"
       ? [["Matrícula", "Marca e modelo", "Km", "Estado", "Notas"], ...lista.map(v => [v.matricula, v.modelo, v.km_atual, v.ativa ? "Ativa" : "Inativa", v.notas])]
-      : [["Código", "Sala", "Descrição", "Estado"], ...lista.map(c => [c.codigo, c.sala, c.descricao, c.ativa ? "Ativa" : "Inativa"])];
+      : [["Edifício", "Código", "Sala", "Descrição", "Estado"], ...lista.map(c => [c.edificio, c.codigo, c.sala, c.descricao, c.ativa ? "Ativa" : "Inativa"])];
     descarregarTexto(`${tipo === "viaturas" ? "frota" : "chaves"}_${isoData(new Date())}.csv`, linhas.map(l => l.map(celula).join(";")).join("\r\n") + "\r\n");
   } catch (e) { toast(e.message, "erro"); }
 }
@@ -1314,19 +1440,22 @@ async function importarCSV(tipo, ficheiro) {
   const conteudo = await lerFicheiroTexto(ficheiro);
   const atualizar = $(`#atualizar-${tipo}`).checked;
   let r;
-  try { r = await api("POST", `/api/importar/${tipo}`, { conteudo, atualizar, simular: true }); }
+  const edificio_id = tipo === "chaves" && $("#importEdificio").value ? Number($("#importEdificio").value) : null;
+  const edDefeito = edificioDe(edificio_id);
+  try { r = await api("POST", `/api/importar/${tipo}`, { conteudo, atualizar, simular: true, edificio_id }); }
   catch (e) { toast(e.message, "erro"); return; }
   const nome = tipo === "viaturas" ? "viatura(s)" : "chave(s)";
   const total = r.novas + r.atualizadas;
   const exemplos = r.exemplos.map(x => tipo === "viaturas"
     ? `<tr><td>${mat(x.matricula)}</td><td>${esc(x.modelo || "")}</td><td class="num">${x.km_atual ?? ""}</td><td>${x.ativa ? "Ativa" : "Inativa"}</td></tr>`
-    : `<tr><td>${chaveMini(x.codigo)}</td><td>${esc(x.sala || "")}</td><td>${esc(x.descricao || "")}</td><td>${x.ativa ? "Ativa" : "Inativa"}</td></tr>`).join("");
+    : `<tr><td>${esc(x.edificio || (edDefeito ? edDefeito.nome : "Sem edifício"))}</td><td>${chaveMini(x.codigo)}</td><td>${esc(x.sala || "")}</td><td>${esc(x.descricao || "")}</td><td>${x.ativa ? "Ativa" : "Inativa"}</td></tr>`).join("");
   abrirModal(`Importar ${esc(ficheiro.name)}`, `
     <div class="resumo-turno">
       <div><span class="num">${r.novas}</span><small>${nome} novas</small></div>
       <div><span class="num">${r.atualizadas}</span><small>a atualizar</small></div>
       <div><span class="num" style="${r.erros.length ? "color:var(--perigo)" : ""}">${r.erros.length}</span><small>linhas com erro</small></div>
     </div>
+    ${r.edificios_novos && r.edificios_novos.length ? `<p class="aviso">Edifícios novos a criar: <b>${r.edificios_novos.map(esc).join(", ")}</b>. Recebem uma cor automática, que pode mudar depois.</p>` : ""}
     ${r.ignoradas ? `<p class="subtil">${r.ignoradas} já existem e não serão alteradas (a opção "Atualizar" está desligada).</p>` : ""}
     ${r.com_cabecalho ? "" : `<p class="aviso">O ficheiro não tem cabeçalho. As colunas foram lidas pela ordem: ${tipo === "viaturas" ? "matrícula, modelo, km, estado, notas" : "código, sala, descrição, estado"}.</p>`}
     ${r.erros.length ? `<details ${r.erros.length < 8 ? "open" : ""} style="margin:.8rem 0"><summary><b>Linhas que não serão importadas</b></summary>
@@ -1340,7 +1469,7 @@ async function importarCSV(tipo, ficheiro) {
   $("#btnConfirmarImport").onclick = async ev => {
     ev.currentTarget.disabled = true;
     try {
-      const f = await api("POST", `/api/importar/${tipo}`, { conteudo, atualizar, simular: false });
+      const f = await api("POST", `/api/importar/${tipo}`, { conteudo, atualizar, simular: false, edificio_id });
       toast(`Importação concluída: ${f.novas} nova(s), ${f.atualizadas} atualizada(s).`, "ok");
       fecharModal(); carregarSugestoes();
       tipo === "viaturas" ? carregarViaturas() : carregarChavesAdmin();
@@ -1398,7 +1527,7 @@ function ligarEventos() {
 
   // Ações delegadas
   document.addEventListener("click", async ev => {
-    const el = ev.target.closest("[data-novo],[data-fechar],[data-editar],[data-talao],[data-pag],[data-viatura-editar],[data-viatura-apagar],[data-editar-utilizador],[data-terminar-turno],[data-ver-turno],[data-editar-modelo],[data-enviar-modelo],[data-chave],[data-chave-editar],[data-chave-apagar],[data-email],[data-arquivar],[data-apagar-email]");
+    const el = ev.target.closest("[data-novo],[data-fechar],[data-editar],[data-talao],[data-pag],[data-viatura-editar],[data-viatura-apagar],[data-editar-utilizador],[data-terminar-turno],[data-ver-turno],[data-editar-modelo],[data-enviar-modelo],[data-chave],[data-chave-editar],[data-chave-apagar],[data-edificio-editar],[data-edificio-apagar],#segEdificios [data-edificio],[data-email],[data-arquivar],[data-apagar-email]");
     if (!el) return;
     const d = el.dataset;
     if (d.novo) abrirFormulario(d.novo);
@@ -1424,10 +1553,23 @@ function ligarEventos() {
     }
     else if (d.chaveEditar) {
       const c = JSON.parse(d.chaveEditar), f = $("#formChave");
-      f.codigo.value = c.codigo; f.sala.value = c.sala || ""; f.descricao.value = c.descricao || ""; f.ativa.checked = !!c.ativa; f.sala.focus();
+      f.id.value = c.id; f.edificio_id.value = c.edificio_id || ""; f.codigo.value = c.codigo; f.sala.value = c.sala || "";
+      f.descricao.value = c.descricao || ""; f.ativa.checked = !!c.ativa; f.scrollIntoView({ block: "center" }); f.sala.focus();
     } else if (d.chaveApagar) {
-      if (!confirm(`Remover a chave ${d.chaveApagar} do quadro? O histórico mantém-se.`)) return;
-      try { await api("DELETE", `/api/chaves/${encodeURIComponent(d.chaveApagar)}`); carregarChavesAdmin(); carregarSugestoes(); } catch (e) { toast(e.message, "erro"); }
+      const c = JSON.parse(d.chaveApagar);
+      if (!confirm(`Remover a chave ${c.codigo}${c.edificio ? ` do ${c.edificio}` : ""} do quadro? O histórico mantém-se.`)) return;
+      try { await api("DELETE", `/api/chaves/${c.id}`); carregarChavesAdmin(); } catch (e) { toast(e.message, "erro"); }
+    } else if (d.edificioEditar) {
+      const e = JSON.parse(d.edificioEditar), f = $("#formEdificio");
+      f.id.value = e.id; f.nome.value = e.nome; f.ordem.value = e.ordem || ""; montarPaleta(e.cor);
+      $("#btnGuardarEdificio").textContent = "Guardar alterações"; f.nome.focus();
+    } else if (d.edificioApagar) {
+      const e = JSON.parse(d.edificioApagar);
+      const msg = e.n_chaves ? `Remover o ${e.nome} e as suas ${e.n_chaves} chave(s) do quadro? O histórico de entregas mantém-se.` : `Remover o ${e.nome}?`;
+      if (!confirm(msg)) return;
+      try { await api("DELETE", `/api/edificios/${e.id}?com_chaves=true`); toast(`${e.nome} removido.`, "ok"); carregarChavesAdmin(); } catch (err) { toast(err.message, "erro"); }
+    } else if (d.edificio !== undefined && el.closest("#segEdificios")) {
+      filtroChaves.edificio = d.edificio; renderSegEdificios(); renderQuadro();
     }
     else if (d.verTurno) {
       const f = $("#formHistorico"); f.reset(); f.elements.turno_id.value = d.verTurno;
@@ -1517,23 +1659,39 @@ function ligarEventos() {
     ev.preventDefault();
     const f = ev.target;
     try {
-      await api("PUT", "/api/chaves", { codigo: f.codigo.value.trim(), sala: f.sala.value.trim() || null, descricao: f.descricao.value.trim() || null, ativa: f.ativa.checked });
-      toast(`Chave ${f.codigo.value.trim().toUpperCase()} guardada.`, "ok"); f.reset(); carregarChavesAdmin(); carregarSugestoes();
+      await api("PUT", "/api/chaves", { id: f.id.value ? Number(f.id.value) : null, edificio_id: f.edificio_id.value ? Number(f.edificio_id.value) : null,
+        codigo: f.codigo.value.trim(), sala: f.sala.value.trim() || null, descricao: f.descricao.value.trim() || null, ativa: f.ativa.checked });
+      toast(`Chave ${f.codigo.value.trim().toUpperCase()} guardada.`, "ok");
+      const ed = f.edificio_id.value; f.reset(); f.id.value = ""; f.edificio_id.value = ed; carregarChavesAdmin();
     } catch (e) { toast(e.message, "erro"); }
   });
-  $("#formChavesLote").addEventListener("submit", async ev => {
+  $("#formChave").addEventListener("reset", () => setTimeout(() => ($("#formChave").id.value = ""), 0));
+  $("#formEdificio").addEventListener("submit", async ev => {
     ev.preventDefault();
-    const linhas = ev.target.linhas.value.split("\n").map(l => l.trim()).filter(Boolean);
-    let ok = 0; const falhas = [];
-    for (const l of linhas) {
-      const [codigo, ...resto] = l.split(/[;\t]/);
-      try { await api("PUT", "/api/chaves", { codigo: codigo.trim(), sala: resto.join(";").trim() || null, ativa: true }); ok++; }
-      catch (e) { falhas.push(codigo.trim()); }
-    }
-    toast(`${ok} chave(s) adicionadas ao quadro.${falhas.length ? ` Não foi possível adicionar: ${falhas.join(", ")}.` : ""}`, falhas.length ? "erro" : "ok");
-    if (ok) { ev.target.reset(); carregarChavesAdmin(); carregarSugestoes(); }
+    const f = ev.target;
+    try {
+      await api("PUT", "/api/edificios", { id: f.id.value ? Number(f.id.value) : null, nome: f.nome.value.trim(), cor: f.cor.value, ordem: f.ordem.value ? Number(f.ordem.value) : 0 });
+      toast(`${f.nome.value.trim()} guardado.`, "ok");
+      f.reset(); f.id.value = ""; montarPaleta(); $("#btnGuardarEdificio").textContent = "Adicionar edifício"; carregarChavesAdmin();
+    } catch (e) { toast(e.message, "erro"); }
   });
-
+  $("#formEdificio").addEventListener("reset", () => setTimeout(() => {
+    $("#formEdificio").id.value = ""; montarPaleta(); $("#btnGuardarEdificio").textContent = "Adicionar edifício";
+  }, 0));
+  $("#formSequencia").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const f = ev.target;
+    const de = Number(f.de.value), ate = Number(f.ate.value);
+    if (!(ate >= de)) { toast("O número final tem de ser maior ou igual ao inicial.", "erro"); return; }
+    const ed = edificioDe(f.edificio_id.value);
+    try {
+      const r = await api("POST", "/api/chaves/sequencia", { edificio_id: ed ? ed.id : null, de, ate, prefixo: f.prefixo.value.trim(), sala: f.sala.value.trim() || null });
+      toast(`${r.criadas} chave(s) criadas${ed ? ` no ${ed.nome}` : ""}${r.existentes ? ` (${r.existentes} já existiam)` : ""}.`, "ok");
+      $("#filtroEdificioAdmin").value = ed ? String(ed.id) : ""; carregarChavesAdmin();
+    } catch (e) { toast(e.message, "erro"); }
+  });
+  $("#filtroEdificioAdmin").addEventListener("change", renderChavesAdmin);
+  montarPaleta();
   // Histórico
   const fh = $("#formHistorico");
   const recarregar = () => { estado.historico.pagina = 0; carregarHistorico(); };

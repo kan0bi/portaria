@@ -102,6 +102,7 @@ function renderTalaoRegisto(info, r) {
     add("Km saída", r.km_saida);
     add("Km entrada", r.km_entrada);
   } else if (r.tipo === "chave") {
+    add("Edifício", r.edificio);
     add("Chave", r.chave);
     add("Sala", r.departamento);
     add("Entidade", r.empresa);

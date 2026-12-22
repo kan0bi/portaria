@@ -33,6 +33,7 @@ COLUNAS_CSV = [
     ("km_percorridos", "Km percorridos"),
     ("destino", "Destino / Motivo"),
     ("chave", "Chave"),
+    ("edificio", "Edifício"),
     ("observacoes", "Observações"),
     ("hora_inicio", "Início"),
     ("hora_fim", "Fim"),

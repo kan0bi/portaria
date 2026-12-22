@@ -8,12 +8,14 @@ SELECT_REGISTO = (
     "registos.*, "
     "(SELECT u.nome FROM utilizadores u WHERE u.id = registos.criado_por) AS registado_por, "
     "(SELECT u.numero FROM utilizadores u WHERE u.id = registos.criado_por) AS registado_por_numero, "
-    "(SELECT u.nome FROM utilizadores u WHERE u.id = registos.fechado_por) AS fechado_por_nome"
+    "(SELECT u.nome FROM utilizadores u WHERE u.id = registos.fechado_por) AS fechado_por_nome, "
+    "(SELECT e.cor FROM chaves c JOIN edificios e ON e.id = c.edificio_id WHERE c.id = registos.chave_id) AS chave_cor, "
+    "(SELECT c.edificio_id FROM chaves c WHERE c.id = registos.chave_id) AS edificio_id"
 )
 
 COLUNAS_PESQUISA_GLOBAL = (
     "nome", "categoria", "departamento", "empresa", "documento", "pessoa_visitar",
-    "matricula", "modelo", "matricula_pessoal", "lugar", "destino", "chave", "observacoes",
+    "matricula", "modelo", "matricula_pessoal", "lugar", "destino", "chave", "edificio", "observacoes",
 )
 
 
@@ -149,7 +151,7 @@ def linha_resumo(r: dict) -> dict:
         if r.get("pessoa_visitar"):
             detalhes.append(f"Visita: {r['pessoa_visitar']}")
     elif t == "chave":
-        detalhes.append(f"Chave {r.get('chave') or '?'}")
+        detalhes.append(f"Chave {r.get('chave') or '?'}" + (f", {r['edificio']}" if r.get("edificio") else ""))
         if r.get("empresa"):
             detalhes.append(r["empresa"])
     elif t == "troca":

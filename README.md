@@ -240,11 +240,12 @@ O separador **Chaves** mostra o **quadro de chaves**: cada chave aparece como um
 - Uma chave não pode ser entregue duas vezes sem ter sido devolvida.
 - O ícone 🧾 imprime um talão de entrega com espaço para assinatura.
 - As chaves entram no histórico, na régua do turno, nos relatórios A4/CSV/PDF e nos envios por e-mail, com o tipo "Chaves".
-- **Administração › Chaves:** adicionar chaves uma a uma, ou várias de uma vez (uma por linha, no formato `S01; Sala de reuniões 1`), **importar de um ficheiro CSV**, corrigir a sala, desativar ou remover. As chaves usadas pela primeira vez entram no quadro automaticamente.
+- **Edifícios e cores:** cada chave pertence a um edifício, e cada edifício tem a cor das etiquetas das suas chaves (ex.: Edifício 6 azul, Edifício 7 amarelo). A numeração é independente em cada edifício, por isso a chave 1 pode existir em todos. O quadro mostra um grupo por edifício, com filtro por edifício. As etiquetas coloridas são as chaves que estão no quadro; um contorno tracejado é um gancho vazio (chave entregue). Ao entregar, escolhe-se o edifício e depois a chave.
+- **Administração › Chaves:** criar os edifícios e escolher a cor (paleta ou qualquer outra cor), **criar chaves numeradas de uma vez** (ex.: da 1 à 40 no Edifício 6), adicionar chaves uma a uma, ou várias de uma vez (uma por linha, no formato `S01; Sala de reuniões 1`), **importar de um ficheiro CSV**, corrigir a sala, desativar ou remover. As chaves usadas pela primeira vez entram no quadro automaticamente.
 
 ### Importar a frota e as chaves de ficheiros CSV
 Em *Administração › Frota* e *Administração › Chaves* há o bloco **Importar de um ficheiro CSV**:
-- **Colunas reconhecidas pelo nome** (sem distinguir maiúsculas nem acentos). Na frota: **Matrícula** (obrigatória), Marca e modelo, Km, Estado (Ativa/Inativa), Notas. Nas chaves: **Código** (obrigatório), Sala, Descrição, Estado.
+- **Colunas reconhecidas pelo nome** (sem distinguir maiúsculas nem acentos). Na frota: **Matrícula** (obrigatória), Marca e modelo, Km, Estado (Ativa/Inativa), Notas. Nas chaves: Edifício, **Código** (obrigatório), Sala, Descrição, Estado. Os edifícios que não existem são criados com uma cor automática. As linhas sem edifício vão para o edifício escolhido no ecrã de importação.
 - **Formatos aceites:** CSV do Excel (separado por `;`, incluindo a codificação antiga do Windows), separado por vírgulas ou por tabulações. Sem cabeçalho, as colunas são lidas por essa ordem.
 - **Pré-visualização antes de gravar:** quantas são novas, quantas são atualizadas e as linhas com erro. Erros possíveis: sem matrícula ou código, km inválidos, repetidas no ficheiro.
 - **Atualizar as existentes:** altera só os campos que vêm preenchidos no ficheiro. Desligada, as existentes ficam como estão.
