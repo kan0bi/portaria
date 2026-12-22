@@ -173,7 +173,7 @@ Nos outros PCs, tablets ou telemóveis da rede abra **`http://IP-DO-SERVIDOR:808
 | Perfil | O que pode fazer |
 |---|---|
 | **Vigilante** | Iniciar e terminar o seu turno, registar entradas e saídas, chaves, ler os e-mails recebidos, consultar o histórico, imprimir e descarregar CSV/PDF. Não vê o separador *Relatórios e e-mail*. |
-| **Administração** | Tudo o que o vigilante faz, e ainda: gerir contas, ver e terminar turnos, editar, reabrir e apagar registos, configurar o servidor de e-mail, definir e fazer **todos os envios por e-mail** (o que é enviado, para quem e quando), gerir a frota e as chaves (incluindo importar CSV). Pode trabalhar sem turno. |
+| **Administração** | Tudo o que o vigilante faz, e ainda: gerir contas, ver e terminar turnos, editar, reabrir e apagar registos, configurar o servidor de e-mail, definir e fazer **todos os envios por e-mail** (o que é enviado, para quem e quando), gerir a frota e as chaves (incluindo importar CSV). **Não faz turnos**: entra diretamente na aplicação, com acesso total. |
 
 **Fluxo diário do vigilante**
 1. Inicia sessão com o **número de vigilante** e a palavra-passe.
@@ -188,6 +188,7 @@ Nos outros PCs, tablets ou telemóveis da rede abra **`http://IP-DO-SERVIDOR:808
 - Desativar uma conta ou repor a palavra-passe termina as sessões abertas dessa conta.
 - Tem de existir sempre pelo menos uma conta de administração ativa.
 - Se um vigilante se esquecer de fechar o turno, a administração pode terminá-lo em *Administração › Turnos*.
+- As contas de administração não fazem turnos. Os registos que fazem ficam associados ao seu nome, sem turno.
 
 ## 6. Envios por e-mail (definidos pela administração)
 
@@ -230,7 +231,7 @@ O e-mail inclui uma **tabela HTML no corpo** e, à escolha, **CSV** (abre direta
 - Matrículas são normalizadas (`aa12bb` → `AA-12-BB`).
 - Não deixa registar duas entradas em curso para o mesmo funcionário, nem a mesma viatura da frota fora duas vezes.
 - Os km de entrada não podem ser inferiores aos de saída.
-- As viaturas da frota são adicionadas à lista automaticamente. Ao escrever uma matrícula conhecida, o modelo e os km atuais são preenchidos sozinhos.
+- As viaturas da frota são adicionadas à lista automaticamente. Ao escrever ou escolher uma matrícula da frota (com ou sem hífens), o modelo e os km atuais são preenchidos logo. A lista de matrículas mostra o modelo de cada viatura e avisa se ela já está fora.
 - Pesquisa sem distinção de maiúsculas nem acentos (“joao” encontra “João”).
 
 ### Chaves das salas
@@ -240,7 +241,7 @@ O separador **Chaves** mostra o **quadro de chaves**: cada chave aparece como um
 - Uma chave não pode ser entregue duas vezes sem ter sido devolvida.
 - O ícone 🧾 imprime um talão de entrega com espaço para assinatura.
 - As chaves entram no histórico, na régua do turno, nos relatórios A4/CSV/PDF e nos envios por e-mail, com o tipo "Chaves".
-- **Edifícios e cores:** cada chave pertence a um edifício, e cada edifício tem a cor das etiquetas das suas chaves (ex.: Edifício 6 azul, Edifício 7 amarelo). A numeração é independente em cada edifício, por isso a chave 1 pode existir em todos. O quadro mostra um grupo por edifício, com filtro por edifício. As etiquetas coloridas são as chaves que estão no quadro; um contorno tracejado é um gancho vazio (chave entregue). Ao entregar, escolhe-se o edifício e depois a chave.
+- **Edifícios e cores:** cada chave pertence a um edifício, e cada edifício tem a cor das etiquetas das suas chaves (ex.: Edifício 6 azul, Edifício 7 amarelo). A numeração é independente em cada edifício, por isso a chave 1 pode existir em todos. O quadro mostra um grupo por edifício, com filtro por edifício. As etiquetas coloridas são as chaves que estão no quadro; um contorno tracejado é um gancho vazio (chave entregue). Ao entregar, escolhe-se o edifício e depois a chave numa lista que mostra primeiro o número e depois a sala e a descrição (ex.: "3 — Sala 6.03, gancho 13"). A sala é preenchida automaticamente.
 - **Edifícios já criados na instalação:** Edifício 6 (azul), Edifício 7 (verde), Edifício 8 (amarelo) e Zona do Parque (vermelho). São criados uma única vez e só se ainda não houver edifícios. Podem ser alterados ou removidos.
 - **Administração › Chaves:** criar os edifícios e escolher a cor (paleta ou qualquer outra cor), **criar chaves numeradas de uma vez** (ex.: da 1 à 40 no Edifício 6), adicionar chaves uma a uma, ou várias de uma vez (uma por linha, no formato `S01; Sala de reuniões 1`), **importar de um ficheiro CSV**, corrigir a sala, desativar ou remover. As chaves usadas pela primeira vez entram no quadro automaticamente.
 

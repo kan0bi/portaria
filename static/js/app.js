@@ -173,7 +173,7 @@ const TIPOS = {
     estadoAtivo: "Chave entregue", contagem: "entregues",
     campos: [
       { n: "edificio_id", l: "Edifício", req: true, t: "edificio" },
-      { n: "chave", l: "Chave", req: true, dl: "chave-form", cls: "input-chave" },
+      { n: "chave", l: "Chave", req: true, t: "chave" },
       { n: "departamento", l: "Sala", dl: "departamento" },
       { n: "nome", l: "Entregue a", req: true, dl: "nome" },
       { n: "empresa", l: "Departamento ou empresa", dl: "empresa", ajuda: "opcional" },
@@ -231,7 +231,7 @@ async function rotear() {
   catch (e) { mostrarEcra("ecraEntrar"); setTimeout(() => $("#formEntrar").numero.focus(), 50); return; }
   const eu = estado.eu;
   if (eu.mudar_password) { mostrarEcra("ecraPassword"); setTimeout(() => $("#formPasswordInicial").atual.focus(), 50); return; }
-  if (!eu.turno && !(ehAdmin() && sessionStorage.getItem("semTurno") === String(eu.id))) { await mostrarInicioTurno(); return; }
+  if (!eu.turno && !ehAdmin()) { await mostrarInicioTurno(); return; }   // a administração não faz turnos
   entrarNaApp();
 }
 
@@ -240,7 +240,6 @@ async function mostrarInicioTurno() {
   const h = new Date().getHours();
   $("#saudacao").textContent = `${h < 13 ? "Bom dia" : h < 20 ? "Boa tarde" : "Boa noite"}, ${eu.nome.split(" ")[0]}`;
   $("#saudacaoSub").textContent = `Vigilante n.º ${eu.numero}. Inicie o turno para começar a registar.`;
-  $("#btnSemTurno").hidden = !ehAdmin();
   $("#passagemTurno").innerHTML = "";
   mostrarEcra("ecraTurno");
   try {
@@ -261,6 +260,7 @@ async function mostrarInicioTurno() {
 function entrarNaApp() {
   mostrarEcra("app");
   $$(".so-admin").forEach(el => el.classList.toggle("hidden", !ehAdmin()));
+  $$('[data-periodo="turno"]').forEach(el => el.classList.toggle("hidden", ehAdmin()));
   atualizarCartaoTurno();
   carregarSugestoes();
   carregarPainel();
@@ -281,7 +281,10 @@ function atualizarCartaoTurno() {
   $("#iniciais").textContent = iniciais(eu.nome);
   $("#nomeUtilizador").textContent = eu.nome;
   $("#numeroUtilizador").textContent = `${eu.perfil === "admin" ? "Administração" : "Vigilante"} n.º ${eu.numero}`;
-  if (eu.turno) {
+  $("#btnTerminarTurno").classList.toggle("hidden", eu.perfil === "admin");
+  if (eu.perfil === "admin") {
+    $("#estadoTurno").textContent = "Acesso total. A administração não faz turnos.";
+  } else if (eu.turno) {
     $("#estadoTurno").innerHTML = `Turno desde ${esc(fmtHora(eu.turno.inicio))}<br><span class="num">${duracao(eu.turno.inicio)}</span> de serviço`;
     $("#btnTerminarTurno").textContent = "Terminar turno";
   } else {
@@ -327,6 +330,19 @@ async function carregarSugestoes() {
     const todas = [...new Set([...(s.matricula || []), ...(s.matricula_pessoal || [])])];
     $("#dl-matriculas").innerHTML = todas.map(v => `<option value="${esc(v)}">`).join("");
   } catch (e) { /* opcional */ }
+  await carregarFrota();
+}
+
+async function carregarFrota() {
+  try { estado.frota = await api("GET", "/api/viaturas"); } catch (e) { estado.frota = estado.frota || []; return; }
+  // a lista de matrículas mostra também o modelo de cada viatura
+  $("#dl-matricula").innerHTML = estado.frota.filter(v => v.ativa)
+    .map(v => `<option value="${esc(v.matricula)}">${esc([v.modelo, v.fora_com ? `fora com ${v.fora_com}` : ""].filter(Boolean).join(", "))}</option>`).join("");
+}
+const semHifens = v => (v || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+function viaturaDaFrota(matricula) {
+  const m = semHifens(matricula);
+  return m ? (estado.frota || []).find(v => semHifens(v.matricula) === m) : null;
 }
 
 /* ================================================================== painel */
@@ -366,7 +382,7 @@ function renderRegua(r) {
   }).join("");
   const titulo = r.do_turno
     ? `Turno de <b>${esc(estado.eu.nome)}</b>, desde as ${hm(inicio)}`
-    : `<b>Últimas 8 horas</b> <span class="subtil">(sem turno iniciado)</span>`;
+    : `<b>Últimas 8 horas</b>${ehAdmin() ? "" : ' <span class="subtil">(sem turno iniciado)</span>'}`;
 
   $("#regua").innerHTML = `
     <div class="regua-topo">
@@ -485,6 +501,11 @@ function htmlCampo(c, valor) {
       <select ${comum}><option value="">Escolha o edifício</option>${estado.edificios.map(e => `<option value="${e.id}" ${String(e.id) === String(v) ? "selected" : ""}>${esc(e.nome)} (${esc(nomeCor(e.cor))})</option>`).join("")}</select>
       <span class="amostra-sel"></span></label>`;
   }
+  if (c.t === "chave") {
+    return `<label class="campo ${c.largo ? "largo" : ""}" for="${id}">${rotulo}
+      <select ${comum} data-atual="${esc(v)}"><option value="">Escolha primeiro o edifício</option></select>
+      <input type="text" name="chave_outra" class="input-chave hidden" placeholder="Número ou código da chave" autocomplete="off"></label>`;
+  }
   if (c.t === "textarea") input = `<textarea ${comum} rows="2">${esc(v)}</textarea>`;
   else if (c.t === "select") input = `<select ${comum}>${c.opcoes.map(o => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
   else if (c.t === "number") input = `<input type="number" min="0" step="1" inputmode="numeric" ${comum} value="${esc(v)}">`;
@@ -526,43 +547,66 @@ function abrirFormulario(tipo, registo = null, preenchido = {}) {
   $$(".input-mat", form).forEach(inp => inp.addEventListener("blur", () => (inp.value = normalizarMatricula(inp.value))));
   const inpMat = form.elements.matricula;
   if (inpMat && !edicao) {
-    inpMat.addEventListener("change", async () => {
-      inpMat.value = normalizarMatricula(inpMat.value);
-      if (!inpMat.value) return;
-      try {
-        const v = await api("GET", `/api/viaturas/${encodeURIComponent(inpMat.value)}`);
-        if (form.elements.modelo && !form.elements.modelo.value && v.modelo) form.elements.modelo.value = v.modelo;
-        if (form.elements.km_saida && !form.elements.km_saida.value && v.km_atual != null) form.elements.km_saida.value = v.km_atual;
-        if (!v.ativa) toast(`A viatura ${v.matricula} está inativa na frota.`, "erro");
-      } catch (e) { /* viatura nova */ }
-    });
-  }
-  const inpChave = form.elements.chave;
-  if (inpChave) {
-    const selEd = form.elements.edificio_id;
-    if (!$("#dl-chave-form")) document.body.insertAdjacentHTML("beforeend", '<datalist id="dl-chave-form"></datalist>');
-    const atualizarListaChaves = async () => {
-      if (!quadro.length) { try { quadro = await api("GET", "/api/chaves"); } catch (e) { /* opcional */ } }
-      const eid = selEd ? selEd.value : "";
-      $("#dl-chave-form").innerHTML = quadro.filter(c => c.ativa && !c.registo_id && String(c.edificio_id || "") === String(eid || ""))
-        .map(c => `<option value="${esc(c.codigo)}">${esc(c.sala || "")}</option>`).join("");
+    const dica = document.createElement("small");
+    dica.className = "dica-viatura";
+    inpMat.closest("label").appendChild(dica);
+    const auto = el => el && (el.value === "" || el.dataset.auto === "1");
+    const preencher = (final) => {
+      const v = viaturaDaFrota(inpMat.value);
+      if (!v) {
+        dica.textContent = semHifens(inpMat.value).length >= 6 ? "Viatura nova: será acrescentada à frota." : "";
+        for (const el of [form.elements.modelo, form.elements.km_saida]) if (el && el.dataset.auto === "1") { el.value = ""; el.dataset.auto = ""; }
+        return;
+      }
+      if (final || semHifens(inpMat.value).length >= 6) inpMat.value = v.matricula;
+      if (auto(form.elements.modelo)) { form.elements.modelo.value = v.modelo || ""; form.elements.modelo.dataset.auto = "1"; }
+      if (form.elements.km_saida && auto(form.elements.km_saida)) {
+        form.elements.km_saida.value = v.km_atual ?? ""; form.elements.km_saida.dataset.auto = "1";
+      }
+      dica.textContent = `${v.modelo || "Viatura da frota"}${v.km_atual != null ? `, ${v.km_atual} km` : ""}${v.fora_com ? `. Atenção: está fora com ${v.fora_com}` : ""}${v.ativa ? "" : ". Inativa na frota"}`;
+      dica.classList.toggle("aviso-viatura", !!v.fora_com || !v.ativa);
     };
-    atualizarListaChaves();
+    for (const el of [form.elements.modelo, form.elements.km_saida]) if (el) el.addEventListener("input", () => (el.dataset.auto = ""));
+    inpMat.addEventListener("input", () => preencher(false));
+    inpMat.addEventListener("change", () => { inpMat.value = normalizarMatricula(inpMat.value); preencher(true); });
+    if (!estado.frota) carregarFrota();
+  }
+  const selChave = form.elements.chave;
+  if (selChave && selChave.tagName === "SELECT") {
+    const selEd = form.elements.edificio_id, outra = form.elements.chave_outra;
+    const atual = selChave.dataset.atual || "";
+    const descricaoChave = c => [c.sala, c.descricao].filter(Boolean).join(", ");
+    const preencherChaves = () => {
+      const eid = selEd ? selEd.value : "";
+      if (selEd && !eid) { selChave.innerHTML = `<option value="">Escolha primeiro o edifício</option>`; return; }
+      const doEdificio = quadro.filter(c => c.ativa && String(c.edificio_id || "") === String(eid || ""));
+      const livres = doEdificio.filter(c => !c.registo_id || (edicao && c.codigo === atual));
+      const fora = doEdificio.filter(c => c.registo_id && !(edicao && c.codigo === atual));
+      selChave.innerHTML = `<option value="">${livres.length ? "Escolha a chave" : "Não há chaves livres neste edifício"}</option>` +
+        livres.map(c => `<option value="${esc(c.codigo)}">${esc(c.codigo)}${descricaoChave(c) ? ` — ${esc(descricaoChave(c))}` : ""}</option>`).join("") +
+        (fora.length ? `<optgroup label="Entregues">${fora.map(c => `<option disabled>${esc(c.codigo)} — com ${esc(c.entregue_a)}</option>`).join("")}</optgroup>` : "") +
+        `<option value="__outra">Outra chave (escrever o número)…</option>`;
+      const alvo = preenchido.chave || atual;
+      if (alvo && [...selChave.options].some(o => o.value === alvo)) selChave.value = alvo;
+      else if (alvo && edicao) { selChave.value = "__outra"; outra.value = alvo; }
+      outra.classList.toggle("hidden", selChave.value !== "__outra");
+    };
+    const aoEscolher = () => {
+      outra.classList.toggle("hidden", selChave.value !== "__outra");
+      if (selChave.value === "__outra") { outra.focus(); return; }
+      const c = quadro.find(k => k.codigo === selChave.value && String(k.edificio_id || "") === String(selEd ? selEd.value : ""));
+      const sala = form.elements.departamento;
+      if (c && sala && (sala.value === "" || sala.dataset.auto === "1")) { sala.value = c.sala || ""; sala.dataset.auto = "1"; }
+    };
+    if (form.elements.departamento) form.elements.departamento.addEventListener("input", e => (e.target.dataset.auto = ""));
+    selChave.addEventListener("change", () => { aoEscolher(); if (!edicao && selChave.value && selChave.value !== "__outra") form.elements.nome.focus(); });
     if (selEd) selEd.addEventListener("change", () => {
       const ed = edificioDe(selEd.value), label = selEd.closest(".campo-edificio");
       label.setAttribute("style", ed ? varsCor(ed.cor) : "");
-      atualizarListaChaves();
-      if (!edicao) inpChave.focus();
+      preencherChaves(); if (!edicao) selChave.focus();
     });
+    api("GET", "/api/chaves").then(l => { quadro = l; preencherChaves(); aoEscolher(); }).catch(preencherChaves);
     if (!edicao) {
-      inpChave.addEventListener("change", async () => {
-        inpChave.value = inpChave.value.trim().toUpperCase();
-        if (!inpChave.value) return;
-        try {
-          const c = await api("GET", `/api/chaves/procurar?${query({ codigo: inpChave.value, edificio_id: selEd ? selEd.value : "" })}`);
-          if (c.sala && !form.elements.departamento.value) form.elements.departamento.value = c.sala;
-        } catch (e) { /* chave nova: entra no quadro automaticamente */ }
-      });
       if (preenchido.chave) setTimeout(() => form.elements.nome.focus(), 60);
       else if (selEd && !selEd.value) setTimeout(() => selEd.focus(), 60);
     }
@@ -576,6 +620,10 @@ function abrirFormulario(tipo, registo = null, preenchido = {}) {
     const corpo = {};
     for (const c of t.campos) {
       let v = form.elements[c.n].value.trim();
+      if (c.t === "chave" && v === "__outra") {
+        v = form.elements.chave_outra.value.trim().toUpperCase();
+        if (!v) { toast("Escreva o número da chave.", "erro"); return; }
+      }
       if (c.mat) v = normalizarMatricula(v);
       if (c.cls === "input-chave") v = v.toUpperCase();
       corpo[c.n] = c.t === "number" || c.t === "edificio" ? (v === "" ? null : parseInt(v, 10)) : (v || null);
@@ -903,7 +951,6 @@ async function carregarModelosVigilante() {
 
 async function enviarModelo(id, botao) {
   const m = estado.modelos.find(x => x.id === id);
-  if (m && m.periodo === "turno" && !estado.eu.turno) toast("Sem turno iniciado: são enviados os movimentos de hoje.");
   botao.disabled = true; const texto = botao.textContent; botao.textContent = "A enviar…";
   try { const r = await api("POST", `/api/modelos/${id}/enviar`); toast(`Enviado para ${r.enviados_para.join(", ")} (${r.registos} registos).`, "ok"); }
   catch (e) { toast(e.message, "erro"); }
@@ -1517,7 +1564,6 @@ function ligarEventos() {
     try { await iniciarTurno(ev.target.notas.value.trim()); ev.target.reset(); entrarNaApp(); }
     catch (e) { toast(e.message, "erro"); }
   });
-  $("#btnSemTurno").addEventListener("click", () => { sessionStorage.setItem("semTurno", String(estado.eu.id)); entrarNaApp(); });
   $$("[data-sair]").forEach(b => b.addEventListener("click", sair));
   $("#btnTerminarTurno").addEventListener("click", abrirTerminarTurno);
   $("#btnMudarPassword").addEventListener("click", abrirMudarPassword);

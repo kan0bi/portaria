@@ -491,3 +491,6 @@ table.dados .tipo-tag::before { content: ""; display: inline-block; width: 8px; 
 .grupo-edificio .quadro-chaves { grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: .8rem .7rem; padding: 1rem; }
 .grupo-edificio .etiqueta-chave { min-height: 118px; padding-top: 1.7rem; }
 .grupo-edificio .etiqueta-chave .codigo { font-size: 1.8rem; }
+
+.dica-viatura { font-weight: 500; color: var(--presenca); min-height: 1.2em; }
+.dica-viatura.aviso-viatura { color: var(--sinal-escuro); }

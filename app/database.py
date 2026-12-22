@@ -350,6 +350,10 @@ def inicializar() -> None:
         conn.executescript(INDICES)
         _criar_admin_inicial(conn)
         _criar_edificios_iniciais(conn)
+        # a administração deixou de fazer turnos: fecha os que tenham ficado abertos
+        conn.execute("UPDATE turnos SET fim = ?, notas_fim = COALESCE(notas_fim, "
+                     "'Fechado automaticamente: a administração não faz turnos.') "
+                     "WHERE fim IS NULL AND utilizador_id IN (SELECT id FROM utilizadores WHERE perfil = 'admin')", (agora(),))
         conn.execute("DELETE FROM sessoes WHERE expira_em < ?", (agora(),))
     copia_seguranca_diaria()
 

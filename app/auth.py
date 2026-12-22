@@ -72,7 +72,7 @@ def utilizador_atual(request: Request, portaria_sessao: Optional[str] = Cookie(d
             "SELECT * FROM turnos WHERE utilizador_id = ? AND fim IS NULL ORDER BY inicio DESC LIMIT 1",
             (u["id"],),
         ).fetchone()
-        u["turno"] = dict(turno) if turno else None
+        u["turno"] = dict(turno) if turno and u["perfil"] != "admin" else None  # a administração não faz turnos
         u["token"] = portaria_sessao
     request.state.utilizador = u
     return u

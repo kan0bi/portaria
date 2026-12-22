@@ -201,7 +201,7 @@ def pagina_inicial():
 
 @app.get("/favicon.ico", include_in_schema=False)
 def favicon():
-    return Response(status_code=204)
+    return FileResponse(STATIC_DIR / "favicon.ico", media_type="image/x-icon")
 
 
 @app.get("/imprimir", include_in_schema=False)
@@ -293,6 +293,8 @@ def passagem_de_turno(u: dict = Depends(utilizador_ativo)):
 
 @app.post("/api/turnos/iniciar")
 def iniciar_turno(dados: NotasTurno = NotasTurno(), u: dict = Depends(utilizador_ativo)):
+    if u["perfil"] == "admin":
+        raise HTTPException(status_code=403, detail="A administração não faz turnos.")
     if u["turno"]:
         raise HTTPException(status_code=409, detail="Já tem um turno iniciado.")
     with db.ligacao() as conn:
@@ -404,6 +406,10 @@ def editar_utilizador(uid: int, dados: UtilizadorIn, admin: dict = Depends(exigi
             raise HTTPException(status_code=409, detail="Tem de existir pelo menos uma conta de administração ativa.")
         conn.execute("UPDATE utilizadores SET numero=?, nome=?, perfil=?, ativo=? WHERE id=?",
                      (dados.numero, dados.nome, dados.perfil, 1 if dados.ativo else 0, uid))
+        if dados.perfil == "admin":  # a administração não faz turnos
+            conn.execute("UPDATE turnos SET fim = ?, fechado_por = ?, notas_fim = COALESCE(notas_fim, "
+                         "'Fechado: a conta passou a ser de administração.') WHERE utilizador_id = ? AND fim IS NULL",
+                         (db.agora(), admin["id"], uid))
         if dados.password:
             if len(dados.password) < 6:
                 raise HTTPException(status_code=422, detail="A palavra-passe deve ter pelo menos 6 caracteres.")
