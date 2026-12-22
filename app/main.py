@@ -111,7 +111,7 @@ def _validar_e_preparar(dados: dict, tipo: str, conn, ignorar_id: Optional[int] 
         "funcionario": [("nome", "Nome completo")],
         "viatura": [("matricula", "Matrícula"), ("nome", "Condutor")],
         "visitante": [("nome", "Nome")],
-        "troca": [("nome", "Nome do técnico"), ("matricula_pessoal", "Matrícula da viatura pessoal"),
+        "troca": [("nome", "Nome"), ("matricula_pessoal", "Matrícula da viatura pessoal"),
                   ("matricula", "Matrícula da viatura da empresa")],
         "chave": [("chave", "Chave"), ("nome", "Entregue a")],
     }[tipo]

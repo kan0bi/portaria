@@ -71,7 +71,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .guarita-painel .empresa { font-family: var(--f-sinal); font-weight: 600; font-size: 1.4rem; letter-spacing: .02em; }
 .logo-entrada { display: block; height: 140px; width: auto; margin-bottom: .6rem; }
-.logo-lateral { display: block; width: 150px; height: auto; margin-bottom: .35rem; }
+/* logótipo a negro sobre uma placa clara, para se ler bem no fundo escuro */
+.logo-entrada, .logo-lateral { background: var(--papel, #eef1ef); border-radius: 8px; box-sizing: content-box; }
+.logo-entrada { padding: 14px 18px; }
+.logo-lateral { padding: 10px 12px; }
+.logo-lateral { display: block; width: 136px; height: auto; margin-bottom: .35rem; }
 .guarita-painel .empresa small { display: block; font-family: var(--f-texto); font-weight: 400; font-size: .95rem; opacity: .75; letter-spacing: 0; }
 .relogio-grande { font-family: var(--f-sinal); font-weight: 700; font-size: clamp(5rem, 12vw, 10rem); line-height: .9; font-variant-numeric: tabular-nums; }
 .relogio-grande .seg { color: var(--sinal); }

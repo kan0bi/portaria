@@ -158,9 +158,9 @@ const TIPOS = {
     inicio: "Entrega", fim: "Retorno", acaoAbrir: "Registar viatura pessoal", acaoFechar: "Registar retorno",
     estadoAtivo: "Carro no parque", contagem: "no parque",
     campos: [
-      { n: "nome", l: "Nome do técnico", req: true, dl: "nome", largo: true },
+      { n: "nome", l: "Nome", req: true, dl: "nome", largo: true },
       { n: "matricula_pessoal", l: "Matrícula da viatura pessoal", ajuda: "fica no parque", req: true, dl: "matricula_pessoal", mat: true },
-      { n: "etiqueta", l: "N.º da etiqueta", ajuda: "etiqueta entregue ao técnico" },
+      { n: "etiqueta", l: "N.º da etiqueta" },
       { n: "lugar", l: "Lugar de estacionamento", ajuda: "opcional" },
       { n: "matricula", l: "Matrícula da viatura da empresa", req: true, t: "frota" },
       { n: "modelo", l: "Marca e modelo da viatura da empresa", dl: "modelo" },

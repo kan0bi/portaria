@@ -299,7 +299,7 @@ Só a administração pode editar, reabrir ou apagar registos. Na edição é po
 - Para uma cópia externa basta copiar a pasta `data/`. A cópia diária é feita de forma segura com o serviço a correr.
 - **Restaurar:** pare o serviço, substitua `data/portaria.db` pela cópia pretendida (apague `portaria.db-wal` e `portaria.db-shm` se existirem) e volte a iniciar.
 - **Atualizar a aplicação:** pare o serviço, substitua as pastas `app/` e `static/` (mantenha `.env` e `data/`) e volte a iniciar. A base de dados é migrada automaticamente, incluindo a das versões anteriores.
-- **Logótipo:** para trocar, substitua `static/img/logo.png` (PNG transparente, para fundo escuro) e `static/img/logo-escuro.png` (para as folhas impressas).
+- **Logótipo:** para trocar, substitua `static/img/logo.png` (ecrãs) e `static/img/logo-escuro.png` (folhas impressas), ambos PNG transparentes com o logótipo a negro.
 - **Documentação da API:** `http://IP:8080/docs`.
 
 ## 10. Segurança
