@@ -311,6 +311,25 @@ def _migrar_registos(conn) -> None:
     conn.execute("PRAGMA foreign_keys = ON")
 
 
+# Edifícios do Grupo Nova Imagem, criados uma única vez (só se ainda não existir nenhum).
+EDIFICIOS_INICIAIS = [
+    ("Edifício 6", "#2f6db5"),       # azul
+    ("Edifício 7", "#2e8b57"),       # verde
+    ("Edifício 8", "#e0b81f"),       # amarelo
+    ("Zona do Parque", "#c0392b"),   # vermelho
+]
+
+
+def _criar_edificios_iniciais(conn) -> None:
+    if conn.execute("SELECT 1 FROM definicoes WHERE chave = 'edificios_iniciais'").fetchone():
+        return
+    if conn.execute("SELECT COUNT(*) FROM edificios").fetchone()[0] == 0:
+        for ordem, (nome, cor) in enumerate(EDIFICIOS_INICIAIS, start=1):
+            conn.execute("INSERT INTO edificios (nome, cor, ordem) VALUES (?,?,?)", (nome, cor, ordem))
+        print("[INFO] Criados os edifícios iniciais: " + ", ".join(n for n, _ in EDIFICIOS_INICIAIS))
+    conn.execute("INSERT INTO definicoes (chave, valor) VALUES ('edificios_iniciais', '1')")
+
+
 def _criar_admin_inicial(conn) -> None:
     if conn.execute("SELECT COUNT(*) FROM utilizadores").fetchone()[0] == 0:
         conn.execute(
@@ -330,6 +349,7 @@ def inicializar() -> None:
         _migrar(conn)
         conn.executescript(INDICES)
         _criar_admin_inicial(conn)
+        _criar_edificios_iniciais(conn)
         conn.execute("DELETE FROM sessoes WHERE expira_em < ?", (agora(),))
     copia_seguranca_diaria()
 

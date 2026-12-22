@@ -241,6 +241,7 @@ O separador **Chaves** mostra o **quadro de chaves**: cada chave aparece como um
 - O ícone 🧾 imprime um talão de entrega com espaço para assinatura.
 - As chaves entram no histórico, na régua do turno, nos relatórios A4/CSV/PDF e nos envios por e-mail, com o tipo "Chaves".
 - **Edifícios e cores:** cada chave pertence a um edifício, e cada edifício tem a cor das etiquetas das suas chaves (ex.: Edifício 6 azul, Edifício 7 amarelo). A numeração é independente em cada edifício, por isso a chave 1 pode existir em todos. O quadro mostra um grupo por edifício, com filtro por edifício. As etiquetas coloridas são as chaves que estão no quadro; um contorno tracejado é um gancho vazio (chave entregue). Ao entregar, escolhe-se o edifício e depois a chave.
+- **Edifícios já criados na instalação:** Edifício 6 (azul), Edifício 7 (verde), Edifício 8 (amarelo) e Zona do Parque (vermelho). São criados uma única vez e só se ainda não houver edifícios. Podem ser alterados ou removidos.
 - **Administração › Chaves:** criar os edifícios e escolher a cor (paleta ou qualquer outra cor), **criar chaves numeradas de uma vez** (ex.: da 1 à 40 no Edifício 6), adicionar chaves uma a uma, ou várias de uma vez (uma por linha, no formato `S01; Sala de reuniões 1`), **importar de um ficheiro CSV**, corrigir a sala, desativar ou remover. As chaves usadas pela primeira vez entram no quadro automaticamente.
 
 ### Importar a frota e as chaves de ficheiros CSV
