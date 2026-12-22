@@ -496,3 +496,7 @@ table.dados .tipo-tag::before { content: ""; display: inline-block; width: 8px; 
 .dica-viatura.aviso-viatura { color: var(--sinal-escuro); }
 .select-mat { font-family: var(--f-sinal); font-weight: 700; font-size: 1.15rem; letter-spacing: .06em; }
 .select-mat option, .select-mat optgroup { font-family: var(--f-texto); letter-spacing: 0; }
+/* Ecrãs de entrada: "Portaria" centrado por baixo do logótipo */
+.guarita-painel .empresa { display: inline-flex; flex-direction: column; align-items: center; align-self: flex-start; }
+.guarita-painel .empresa .logo-entrada { margin-bottom: .5rem; }
+.guarita-painel .nome-app { font-family: var(--f-sinal); font-weight: 600; font-size: 1.9rem; letter-spacing: .08em; line-height: 1; text-align: center; }
