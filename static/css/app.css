@@ -494,3 +494,5 @@ table.dados .tipo-tag::before { content: ""; display: inline-block; width: 8px; 
 
 .dica-viatura { font-weight: 500; color: var(--presenca); min-height: 1.2em; }
 .dica-viatura.aviso-viatura { color: var(--sinal-escuro); }
+.select-mat { font-family: var(--f-sinal); font-weight: 700; font-size: 1.15rem; letter-spacing: .06em; }
+.select-mat option, .select-mat optgroup { font-family: var(--f-texto); letter-spacing: 0; }

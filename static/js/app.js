@@ -131,7 +131,7 @@ const TIPOS = {
     inicio: "Saída", fim: "Regresso", acaoAbrir: "Registar saída da viatura", acaoFechar: "Registar regresso",
     estadoAtivo: "Viatura fora", contagem: "fora",
     campos: [
-      { n: "matricula", l: "Matrícula", req: true, dl: "matricula", mat: true },
+      { n: "matricula", l: "Matrícula", req: true, t: "frota" },
       { n: "modelo", l: "Marca e modelo", dl: "modelo" },
       { n: "nome", l: "Condutor", req: true, dl: "nome" },
       { n: "km_saida", l: "Km à saída", t: "number" },
@@ -161,7 +161,7 @@ const TIPOS = {
       { n: "nome", l: "Nome do técnico", req: true, dl: "nome", largo: true },
       { n: "matricula_pessoal", l: "Matrícula da viatura pessoal", ajuda: "fica no parque", req: true, dl: "matricula_pessoal", mat: true },
       { n: "lugar", l: "Lugar de estacionamento", ajuda: "opcional" },
-      { n: "matricula", l: "Matrícula da viatura da empresa", req: true, dl: "matricula", mat: true },
+      { n: "matricula", l: "Matrícula da viatura da empresa", req: true, t: "frota" },
       { n: "modelo", l: "Marca e modelo da viatura da empresa", dl: "modelo" },
       { n: "km_saida", l: "Km à saída", t: "number" },
       { n: "observacoes", l: "Observações", t: "textarea", largo: true },
@@ -501,6 +501,11 @@ function htmlCampo(c, valor) {
       <select ${comum}><option value="">Escolha o edifício</option>${estado.edificios.map(e => `<option value="${e.id}" ${String(e.id) === String(v) ? "selected" : ""}>${esc(e.nome)} (${esc(nomeCor(e.cor))})</option>`).join("")}</select>
       <span class="amostra-sel"></span></label>`;
   }
+  if (c.t === "frota") {
+    return `<label class="campo ${c.largo ? "largo" : ""}" for="${id}">${rotulo}
+      <select ${comum} class="select-mat" data-atual="${esc(v)}"><option value="">A carregar a frota…</option></select>
+      <input type="text" name="matricula_outra" class="input-mat hidden" placeholder="Matrícula da viatura nova" autocomplete="off"></label>`;
+  }
   if (c.t === "chave") {
     return `<label class="campo ${c.largo ? "largo" : ""}" for="${id}">${rotulo}
       <select ${comum} data-atual="${esc(v)}"><option value="">Escolha primeiro o edifício</option></select>
@@ -545,31 +550,50 @@ function abrirFormulario(tipo, registo = null, preenchido = {}) {
   const form = $("#formRegisto");
   $("[data-cancelar]", form).onclick = fecharModal;
   $$(".input-mat", form).forEach(inp => inp.addEventListener("blur", () => (inp.value = normalizarMatricula(inp.value))));
-  const inpMat = form.elements.matricula;
-  if (inpMat && !edicao) {
+  const selMat = form.elements.matricula;
+  if (selMat && selMat.tagName === "SELECT") {
+    const outra = form.elements.matricula_outra, atual = selMat.dataset.atual || "";
     const dica = document.createElement("small");
     dica.className = "dica-viatura";
-    inpMat.closest("label").appendChild(dica);
+    selMat.closest("label").appendChild(dica);
     const auto = el => el && (el.value === "" || el.dataset.auto === "1");
-    const preencher = (final) => {
-      const v = viaturaDaFrota(inpMat.value);
-      if (!v) {
-        dica.textContent = semHifens(inpMat.value).length >= 6 ? "Viatura nova: será acrescentada à frota." : "";
-        for (const el of [form.elements.modelo, form.elements.km_saida]) if (el && el.dataset.auto === "1") { el.value = ""; el.dataset.auto = ""; }
-        return;
-      }
-      if (final || semHifens(inpMat.value).length >= 6) inpMat.value = v.matricula;
-      if (auto(form.elements.modelo)) { form.elements.modelo.value = v.modelo || ""; form.elements.modelo.dataset.auto = "1"; }
-      if (form.elements.km_saida && auto(form.elements.km_saida)) {
-        form.elements.km_saida.value = v.km_atual ?? ""; form.elements.km_saida.dataset.auto = "1";
-      }
-      dica.textContent = `${v.modelo || "Viatura da frota"}${v.km_atual != null ? `, ${v.km_atual} km` : ""}${v.fora_com ? `. Atenção: está fora com ${v.fora_com}` : ""}${v.ativa ? "" : ". Inativa na frota"}`;
-      dica.classList.toggle("aviso-viatura", !!v.fora_com || !v.ativa);
-    };
     for (const el of [form.elements.modelo, form.elements.km_saida]) if (el) el.addEventListener("input", () => (el.dataset.auto = ""));
-    inpMat.addEventListener("input", () => preencher(false));
-    inpMat.addEventListener("change", () => { inpMat.value = normalizarMatricula(inpMat.value); preencher(true); });
-    if (!estado.frota) carregarFrota();
+    const preencherLista = () => {
+      const frota = (estado.frota || []).filter(v => v.ativa || v.matricula === atual);
+      const livres = frota.filter(v => !v.fora_com || v.matricula === atual);
+      const fora = frota.filter(v => v.fora_com && v.matricula !== atual);
+      selMat.innerHTML = `<option value="">${livres.length ? "Escolha a matrícula" : "Sem viaturas disponíveis na frota"}</option>` +
+        livres.map(v => `<option value="${esc(v.matricula)}">${esc(v.matricula)}</option>`).join("") +
+        (fora.length ? `<optgroup label="Fora">${fora.map(v => `<option disabled>${esc(v.matricula)} — com ${esc(v.fora_com)}</option>`).join("")}</optgroup>` : "") +
+        `<option value="__outra">Outra matrícula (viatura nova)…</option>`;
+      if (atual && [...selMat.options].some(o => o.value === atual)) selMat.value = atual;
+      else if (atual) { selMat.value = "__outra"; outra.value = atual; }
+      else if (!livres.length && !fora.length) selMat.value = "__outra";
+      aoEscolher(false);
+    };
+    const aoEscolher = (focar = true) => {
+      const nova = selMat.value === "__outra";
+      outra.classList.toggle("hidden", !nova);
+      const v = nova ? null : viaturaDaFrota(selMat.value);
+      if (v) {
+        if (auto(form.elements.modelo) && !edicao) { form.elements.modelo.value = v.modelo || ""; form.elements.modelo.dataset.auto = "1"; }
+        if (form.elements.km_saida && auto(form.elements.km_saida) && !edicao) { form.elements.km_saida.value = v.km_atual ?? ""; form.elements.km_saida.dataset.auto = "1"; }
+        dica.textContent = `${v.modelo || "Viatura da frota"}${v.km_atual != null ? `, ${v.km_atual} km` : ""}`;
+      } else {
+        for (const el of [form.elements.modelo, form.elements.km_saida]) if (el && el.dataset.auto === "1") { el.value = ""; el.dataset.auto = ""; }
+        dica.textContent = nova ? "Viatura nova: escreva a matrícula e o modelo. Fica acrescentada à frota." : "";
+      }
+      if (focar && nova) outra.focus();
+      else if (focar && v && form.elements.nome && !form.elements.nome.value && TIPOS[tipo].campos.findIndex(c => c.n === "nome") > TIPOS[tipo].campos.findIndex(c => c.n === "matricula")) form.elements.nome.focus();
+    };
+    selMat.addEventListener("change", () => aoEscolher(true));
+    outra.addEventListener("blur", () => (outra.value = normalizarMatricula(outra.value)));
+    outra.addEventListener("input", () => {   // matrícula escrita que afinal já existe na frota
+      const v = viaturaDaFrota(outra.value);
+      if (v && !v.fora_com && [...selMat.options].some(o => o.value === v.matricula)) { selMat.value = v.matricula; aoEscolher(false); }
+    });
+    carregarFrota().then(preencherLista);
+    if (!edicao && tipo === "viatura") setTimeout(() => selMat.focus(), 60);
   }
   const selChave = form.elements.chave;
   if (selChave && selChave.tagName === "SELECT") {
@@ -620,6 +644,10 @@ function abrirFormulario(tipo, registo = null, preenchido = {}) {
     const corpo = {};
     for (const c of t.campos) {
       let v = form.elements[c.n].value.trim();
+      if (c.t === "frota" && v === "__outra") {
+        v = normalizarMatricula(form.elements.matricula_outra.value.trim());
+        if (!v) { toast("Escreva a matrícula da viatura nova.", "erro"); return; }
+      }
       if (c.t === "chave" && v === "__outra") {
         v = form.elements.chave_outra.value.trim().toUpperCase();
         if (!v) { toast("Escreva o número da chave.", "erro"); return; }

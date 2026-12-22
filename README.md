@@ -231,7 +231,7 @@ O e-mail inclui uma **tabela HTML no corpo** e, à escolha, **CSV** (abre direta
 - Matrículas são normalizadas (`aa12bb` → `AA-12-BB`).
 - Não deixa registar duas entradas em curso para o mesmo funcionário, nem a mesma viatura da frota fora duas vezes.
 - Os km de entrada não podem ser inferiores aos de saída.
-- As viaturas da frota são adicionadas à lista automaticamente. Ao escrever ou escolher uma matrícula da frota (com ou sem hífens), o modelo e os km atuais são preenchidos logo. A lista de matrículas mostra o modelo de cada viatura e avisa se ela já está fora.
+- A matrícula escolhe-se numa lista com as matrículas da frota. Ao escolher, a Marca e modelo e os km atuais ficam preenchidos ao lado. As viaturas que já estão fora aparecem na lista mas não podem ser escolhidas. Para uma viatura que ainda não está na frota, escolha "Outra matrícula (viatura nova)…": a viatura é acrescentada à frota automaticamente.
 - Pesquisa sem distinção de maiúsculas nem acentos (“joao” encontra “João”).
 
 ### Chaves das salas
