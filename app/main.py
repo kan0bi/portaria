@@ -513,6 +513,8 @@ def corrigir_hora(registo_id: int, c: CorrecaoHora, u: dict = Depends(exigir_tur
                                                     "Para mais, peça à administração.")
     with db.ligacao() as conn:
         r = _obter(conn, registo_id)
+        if r["tipo"] == "viatura":
+            raise HTTPException(status_code=403, detail="A hora das viaturas da frota não pode ser alterada.")
         if r["hora_fim"]:
             raise HTTPException(status_code=409, detail="Este registo já está fechado. Peça a correção à administração.")
         nova_txt = nova.strftime(db.FORMATO_DATA_HORA)
