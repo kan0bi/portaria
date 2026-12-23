@@ -1,2 +1,2 @@
 """Portaria & Receção — controlo de entradas e saídas."""
-__version__ = "1.7.2"
+__version__ = "1.7.3"

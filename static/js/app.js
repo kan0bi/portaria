@@ -162,9 +162,9 @@ const TIPOS = {
     campos: [
       { n: "nome", l: "Nome", req: true, dl: "nome" },
       { n: "telemovel", l: "Telemóvel", req: true, t: "tel", ph: "ex.: 912 345 678" },
-      { n: "matricula_pessoal", l: "Matrícula da viatura pessoal", ajuda: "fica no parque", req: true, dl: "matricula_pessoal", mat: true },
+      { n: "matricula_pessoal", l: "Matrícula da viatura pessoal", req: true, dl: "matricula_pessoal", mat: true },
       { n: "etiqueta", l: "N.º da etiqueta" },
-      { n: "lugar", l: "Lugar de estacionamento", ajuda: "opcional" },
+      { n: "lugar", l: "Lugar de estacionamento" },
       { n: "matricula", l: "Matrícula da viatura da empresa", ajuda: "opcional", t: "frota" },
       { n: "modelo", l: "Marca e modelo da viatura da empresa", dl: "modelo" },
       { n: "km_saida", l: "Km à saída", t: "number" },
