@@ -179,6 +179,18 @@ CREATE TABLE IF NOT EXISTS impressoras (
     ativa        INTEGER NOT NULL DEFAULT 1
 );
 
+-- Balões de informação do mapa 3D das instalações (x/z: posição na planta)
+CREATE TABLE IF NOT EXISTS mapa_baloes (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    titulo     TEXT NOT NULL,
+    texto      TEXT,
+    x          REAL NOT NULL,
+    z          REAL NOT NULL,
+    altura     REAL NOT NULL DEFAULT 0,
+    zona       TEXT NOT NULL DEFAULT '',      -- ed6 | ed7 | ed8 | parque | '' (exterior)
+    dentro     INTEGER NOT NULL DEFAULT 0
+);
+
 CREATE TABLE IF NOT EXISTS envios_log (
     id             INTEGER PRIMARY KEY AUTOINCREMENT,
     quando         TEXT NOT NULL,

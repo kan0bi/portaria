@@ -225,6 +225,21 @@ class EdificioIn(BaseModel):
         return v.strip() if isinstance(v, str) else v
 
 
+class BalaoMapaIn(BaseModel):
+    titulo: str = Field(min_length=1, max_length=60)
+    texto: Optional[str] = Field(default="", max_length=1000)
+    x: float = Field(ge=-1000, le=1000)
+    z: float = Field(ge=-1000, le=1000)
+    altura: float = Field(default=0, ge=0, le=100)
+    zona: Literal["ed6", "ed7", "ed8", "parque", ""] = ""
+    dentro: bool = False
+
+    @field_validator("titulo", "texto", mode="before")
+    @classmethod
+    def limpar(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
+
 class SequenciaChaves(BaseModel):
     edificio_id: Optional[int] = None
     de: int = Field(ge=0, le=99999)

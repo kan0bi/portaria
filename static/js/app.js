@@ -445,9 +445,7 @@ async function abrirMapa() {
   const legenda = eds.filter(e => e.nome !== "Chaves Várias").map(e => `
     <li><span class="amostra" style="background:${e.cor}"></span><b>${esc(e.nome)}</b>${e.descricao ? `<span>${esc(e.descricao)}</span>` : ""}</li>`).join("");
   abrirModal("Mapa das instalações", `
-    <figure class="mapa-instalacoes">
-      <img src="/static/img/mapa-instalacoes.jpg?v=1" alt="Vista aérea das instalações do Grupo Nova Imagem, com cada edifício pintado na sua cor">
-    </figure>
+    <iframe class="mapa-3d" src="/mapa" title="Mapa 3D das instalações, com os edifícios e os balões de informação"></iframe>
     ${legenda ? `<ul class="legenda-mapa">${legenda}</ul>` : ""}`, { cor: "var(--guarita)" });
   $("#modalCaixa").classList.add("modal-mapa");
 }

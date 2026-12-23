@@ -16,7 +16,7 @@ from .auth import exigir_admin, exigir_turno, utilizador_atual, utilizador_ativo
 from .consultas import SELECT_REGISTO, descrever_filtros, linha_resumo, procurar
 from .email_service import ErroEmail, enviar, separar_destinatarios
 from .relatorios import gerar_csv, gerar_html_email, gerar_pdf
-from .schemas import (TIPOS_LABEL, ChaveIn, CorrecaoHora, Definicoes, EdificioIn, ImapIn, ImpressoraIn, PedidoImpressao, SequenciaChaves, Fecho, Filtros, Login, ModeloEnvioIn, MudarPassword,
+from .schemas import (TIPOS_LABEL, BalaoMapaIn, ChaveIn, CorrecaoHora, Definicoes, EdificioIn, ImapIn, ImpressoraIn, PedidoImpressao, SequenciaChaves, Fecho, Filtros, Login, ModeloEnvioIn, MudarPassword,
                       NotasTurno, PedidoEmail, RegistoCriar, RegistoEditar, UtilizadorIn, ViaturaIn)
 
 STATIC_DIR = config.BASE_DIR / "static"
@@ -222,6 +222,11 @@ def favicon():
 @app.get("/imprimir", include_in_schema=False)
 def pagina_impressao():
     return FileResponse(STATIC_DIR / "imprimir.html")
+
+
+@app.get("/mapa", include_in_schema=False)
+def pagina_mapa():
+    return FileResponse(STATIC_DIR / "mapa.html")
 
 
 # ------------------------------------------------------------- sessão / contas
@@ -637,6 +642,44 @@ def apagar_viatura(matricula: str):
 
 
 # --------------------------------------------------------------------- chaves
+
+# Balões do mapa 3D: todos veem, só a administração altera.
+
+def _valores_balao(b: BalaoMapaIn) -> tuple:
+    return (b.titulo, b.texto or "", b.x, b.z, b.altura, b.zona, int(b.dentro))
+
+
+@app.get("/api/mapa/baloes", dependencies=[Depends(utilizador_ativo)])
+def listar_baloes():
+    with db.ligacao() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM mapa_baloes ORDER BY id").fetchall()]
+
+
+@app.post("/api/mapa/baloes", status_code=201, dependencies=[Depends(exigir_admin)])
+def criar_balao(b: BalaoMapaIn):
+    with db.ligacao() as conn:
+        cur = conn.execute("INSERT INTO mapa_baloes (titulo, texto, x, z, altura, zona, dentro) VALUES (?,?,?,?,?,?,?)",
+                           _valores_balao(b))
+    return {"ok": True, "id": cur.lastrowid}
+
+
+@app.put("/api/mapa/baloes/{bid}", dependencies=[Depends(exigir_admin)])
+def editar_balao(bid: int, b: BalaoMapaIn):
+    with db.ligacao() as conn:
+        cur = conn.execute("UPDATE mapa_baloes SET titulo=?, texto=?, x=?, z=?, altura=?, zona=?, dentro=? WHERE id=?",
+                           (*_valores_balao(b), bid))
+        if not cur.rowcount:
+            raise HTTPException(status_code=404, detail="Balão não encontrado.")
+    return {"ok": True}
+
+
+@app.delete("/api/mapa/baloes/{bid}", dependencies=[Depends(exigir_admin)])
+def apagar_balao(bid: int):
+    with db.ligacao() as conn:
+        if not conn.execute("DELETE FROM mapa_baloes WHERE id = ?", (bid,)).rowcount:
+            raise HTTPException(status_code=404, detail="Balão não encontrado.")
+    return {"ok": True}
+
 
 ORDEM_CHAVES = ("ORDER BY e.id IS NULL, e.ordem, e.nome COLLATE NOCASE, "
                 "(c.codigo GLOB '[0-9]*') DESC, CAST(c.codigo AS INTEGER), c.codigo COLLATE NOCASE")

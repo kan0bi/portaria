@@ -518,9 +518,9 @@ table.dados .tipo-tag::before { content: ""; display: inline-block; width: 8px; 
 .linha-edificios .segmentos-edificios { margin-bottom: 0; }
 #btnMapa svg { width: 18px; height: 18px; }
 /* janela do mapa: grande o suficiente para ver os edifícios, sem ocupar o ecrã todo */
-.modal-caixa.modal-mapa { width: min(1000px, 78vw); }
-.mapa-instalacoes { margin: 0; }
-.mapa-instalacoes img { display: block; width: 100%; max-height: 62vh; object-fit: contain; border-radius: var(--r-peq); background: var(--papel); }
+.modal:has(.modal-mapa) { padding-top: 2vh; padding-bottom: 2vh; }
+.modal-caixa.modal-mapa { width: min(1200px, 94vw); }
+.mapa-3d { display: block; width: 100%; height: 66vh; min-height: 420px; border: 0; }
 .legenda-mapa { list-style: none; margin: .9rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: .45rem 1.2rem; font-size: .92rem; }
 .legenda-mapa li { display: grid; grid-template-columns: 14px 1fr; column-gap: .5rem; align-items: baseline; align-content: start; line-height: 1.35; }
 .legenda-mapa .amostra { width: 14px; height: 14px; border-radius: 3px; flex: none; transform: translateY(1px); }
