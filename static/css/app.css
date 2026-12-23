@@ -529,3 +529,10 @@ table.dados .tipo-tag::before { content: ""; display: inline-block; width: 8px; 
 .lapis-hora { border: 0; background: none; padding: .2rem; margin: 0; border-radius: var(--r-peq); color: var(--tinta-3); cursor: pointer; display: inline-grid; place-items: center; }
 .lapis-hora svg { width: 17px; height: 17px; }
 .lapis-hora:hover, .lapis-hora:focus-visible { color: var(--guarita); background: var(--papel); }
+
+/* administração: horas alteradas pelos vigilantes ficam a vermelho */
+:root { --alterada: #c0392b; }
+.hora-alterada .num, td.hora-alterada { color: var(--alterada); }
+.linha-livro .quando.hora-alterada .num { color: var(--alterada); }
+.marca-alterada { display: block; margin-top: .2rem; font-size: .74rem; font-weight: 600; line-height: 1.25; color: #fff; background: var(--alterada); border-radius: 4px; padding: .1rem .35rem; width: fit-content; white-space: nowrap; }
+td.hora-alterada .marca-alterada { white-space: normal; }

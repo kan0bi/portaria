@@ -485,7 +485,7 @@ function linhaLivro(r) {
   return `
     <div class="linha-livro" style="--cor:${t.cor}">
       <div class="faixa"></div>
-      <div class="quando"><span class="num">${esc(fmtHora(r.hora_inicio))}<button class="lapis-hora" data-hora="${r.id}" title="Corrigir a hora de ${esc(t.inicio.toLowerCase())}" aria-label="Corrigir a hora de ${esc(t.inicio.toLowerCase())}">${ICONES.editar}</button></span><small>há ${duracao(r.hora_inicio)}${r.hora_original ? " · corrigida" : ""}</small></div>
+      <div class="quando${ehAdmin() && r.hora_original ? " hora-alterada" : ""}"${ehAdmin() && r.hora_original ? ` title="Hora alterada${r.hora_corrigida_por_nome ? ` por ${esc(r.hora_corrigida_por_nome)}` : ""}. Registada originalmente às ${esc(fmtDH(r.hora_original))}."` : ""}><span class="num">${esc(fmtHora(r.hora_inicio))}<button class="lapis-hora" data-hora="${r.id}" title="Corrigir a hora de ${esc(t.inicio.toLowerCase())}" aria-label="Corrigir a hora de ${esc(t.inicio.toLowerCase())}">${ICONES.editar}</button></span><small>há ${duracao(r.hora_inicio)}${r.hora_original && !ehAdmin() ? " · corrigida" : ""}</small>${ehAdmin() && r.hora_original ? `<span class="marca-alterada">Alterada<br>era ${esc(fmtHora(r.hora_original))}</span>` : ""}</div>
       <div class="quem"><b>${esc(r.nome)}</b><span class="tipo">${esc(t.curto)}</span><div class="det">${detalheTexto(r) || "&nbsp;"}</div></div>
       <div class="placas">${placas}</div>
       <div class="botoes">
@@ -1005,7 +1005,7 @@ function linhaHistorico(r) {
     <td>${esc(sala || "")}</td>
     <td>${m}</td>
     <td class="det">${detalheTexto(r, { semSala: true })}</td>
-    <td class="num" style="white-space:nowrap">${fmtDH(r.hora_inicio)}</td>
+    <td class="num${ehAdmin() && r.hora_original ? " hora-alterada" : ""}" style="white-space:nowrap">${fmtDH(r.hora_inicio)}${ehAdmin() && r.hora_original ? `<span class="marca-alterada">Alterada · era ${esc(fmtHora(r.hora_original))}${r.hora_corrigida_por_nome ? `<br>por ${esc(r.hora_corrigida_por_nome)}` : ""}</span>` : ""}</td>
     <td class="num" style="white-space:nowrap">${fmtDH(r.hora_fim)}</td>
     <td class="num" style="white-space:nowrap">${duracao(r.hora_inicio, r.hora_fim)}</td>
     <td>${vig}</td>
