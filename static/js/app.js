@@ -160,7 +160,8 @@ const TIPOS = {
     inicio: "Entrega", fim: "Retorno", acaoAbrir: "Registar viatura pessoal", acaoFechar: "Registar retorno",
     estadoAtivo: "Carro no parque", contagem: "no parque",
     campos: [
-      { n: "nome", l: "Nome", req: true, dl: "nome", largo: true },
+      { n: "nome", l: "Nome", req: true, dl: "nome" },
+      { n: "telemovel", l: "Telemóvel", req: true, t: "tel", ph: "ex.: 912 345 678" },
       { n: "matricula_pessoal", l: "Matrícula da viatura pessoal", ajuda: "fica no parque", req: true, dl: "matricula_pessoal", mat: true },
       { n: "etiqueta", l: "N.º da etiqueta" },
       { n: "lugar", l: "Lugar de estacionamento", ajuda: "opcional" },
@@ -229,6 +230,7 @@ function detalheTexto(r, { semSala = false } = {}) {
     if (r.encontrado_por) p.push(`por ${r.encontrado_por}`);
     if (r.entregue_a) p.push(`entregue a ${r.entregue_a}`);
   } else if (r.tipo === "troca") {
+    if (r.telemovel) p.push(`tlm. ${r.telemovel}`);
     if (r.lugar) p.push(`lugar ${r.lugar}`);
     if (r.modelo) p.push(r.modelo);
     if (r.km_saida != null) p.push(r.km_entrada != null ? `${r.km_saida} → ${r.km_entrada} km` : `${r.km_saida} km à saída`);
@@ -453,7 +455,7 @@ async function abrirMapa() {
 function textoPesquisavel(r) {
   return [r.nome, r.departamento, r.empresa, r.pessoa_visitar, r.matricula, r.matricula_pessoal,
     (r.matricula || "").replace(/-/g, ""), (r.matricula_pessoal || "").replace(/-/g, ""),
-    r.modelo, r.destino, r.lugar, r.etiqueta, r.encontrado_por, r.entregue_a, r.documento, r.categoria, r.chave, r.observacoes]
+    r.modelo, r.destino, r.lugar, r.etiqueta, r.telemovel, r.encontrado_por, r.entregue_a, r.documento, r.categoria, r.chave, r.observacoes]
     .filter(Boolean).join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 
@@ -551,6 +553,7 @@ function htmlCampo(c, valor) {
   }
   if (c.t === "textarea") input = `<textarea ${comum} rows="2">${esc(v)}</textarea>`;
   else if (c.t === "select") input = `<select ${comum}>${c.opcoes.map(o => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("")}</select>`;
+  else if (c.t === "tel") input = `<input type="tel" inputmode="tel" pattern="[+0-9 ]{9,20}" title="Pelo menos 9 algarismos" ${comum} value="${esc(v)}" autocomplete="off">`;
   else if (c.t === "number") input = `<input type="number" min="0" step="1" inputmode="numeric" ${comum} value="${esc(v)}">`;
   else input = `<input type="text" ${comum} value="${esc(v)}" ${c.dl ? `list="dl-${c.dl}"` : ""} ${c.mat ? 'class="input-mat"' : c.cls ? `class="${c.cls}"` : ""} autocomplete="off">`;
   return `<label class="campo ${c.largo ? "largo" : ""}" for="${id}">${rotulo}${input}</label>`;
@@ -824,6 +827,7 @@ async function fecharRegisto(id) {
     <form id="formFecho" autocomplete="off">
       ${lembrete}
       <div class="grelha-form">
+        ${r.tipo === "troca" ? `<label class="campo largo">Telemóvel <span class="req">*</span>${r.telemovel ? "" : " <small>(em falta: obrigatório para fechar)</small>"}<input type="tel" inputmode="tel" name="telemovel" required pattern="[+0-9 ]{9,20}" title="Pelo menos 9 algarismos" value="${esc(r.telemovel || "")}" placeholder="ex.: 912 345 678" ${r.telemovel ? "" : "data-foco"}></label>` : ""}
         <label class="campo">Km à saída<input type="text" value="${r.km_saida ?? "—"}" disabled></label>
         <label class="campo">Km à entrada <small>(opcional)</small><input type="number" name="km_entrada" min="${r.km_saida ?? 0}" inputmode="numeric" data-foco></label>
         <label class="campo largo">Observações <small>(opcional)</small><input type="text" name="observacoes" placeholder="ex.: sem danos, depósito a meio"></label>
@@ -838,7 +842,8 @@ async function fecharRegisto(id) {
     ev.preventDefault();
     const km = ev.target.km_entrada.value.trim();
     try {
-      await api("POST", `/api/registos/${id}/fechar`, { km_entrada: km === "" ? null : parseInt(km, 10), observacoes: ev.target.observacoes.value.trim() || null });
+      await api("POST", `/api/registos/${id}/fechar`, { km_entrada: km === "" ? null : parseInt(km, 10), observacoes: ev.target.observacoes.value.trim() || null,
+        ...(ev.target.telemovel ? { telemovel: ev.target.telemovel.value.trim() } : {}) });
       toast(`${t.fim} registado: ${r.matricula} (${duracao(r.hora_inicio)}).`, "ok");
       fecharModal();
       atualizarTudo();

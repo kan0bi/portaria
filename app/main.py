@@ -106,12 +106,14 @@ def _validar_e_preparar(dados: dict, tipo: str, conn, ignorar_id: Optional[int] 
         dados["chave"] = dados["chave"].strip().upper()
     if dados.get("etiqueta"):
         dados["etiqueta"] = dados["etiqueta"].strip().upper()
+    if dados.get("telemovel"):
+        dados["telemovel"] = normalizar_telemovel(dados["telemovel"])
 
     obrigatorios = {
         "funcionario": [("nome", "Nome completo")],
         "viatura": [("matricula", "Matrícula"), ("nome", "Condutor")],
         "visitante": [("nome", "Nome")],
-        "troca": [("nome", "Nome"), ("matricula_pessoal", "Matrícula da viatura pessoal"),
+        "troca": [("nome", "Nome"), ("telemovel", "Telemóvel"), ("matricula_pessoal", "Matrícula da viatura pessoal"),
                   ("matricula", "Matrícula da viatura da empresa")],
         "chave": [("chave", "Chave"), ("nome", "Entregue a")],
         "achado": [("nome", "Objeto encontrado")],
@@ -124,7 +126,7 @@ def _validar_e_preparar(dados: dict, tipo: str, conn, ignorar_id: Optional[int] 
         "funcionario": {"nome", "departamento", "observacoes"},
         "viatura": {"nome", "matricula", "modelo", "km_saida", "km_entrada", "destino", "observacoes"},
         "visitante": {"nome", "categoria", "empresa", "documento", "pessoa_visitar", "departamento", "observacoes"},
-        "troca": {"nome", "matricula_pessoal", "lugar", "etiqueta", "matricula", "modelo", "km_saida", "km_entrada", "observacoes"},
+        "troca": {"nome", "telemovel", "matricula_pessoal", "lugar", "etiqueta", "matricula", "modelo", "km_saida", "km_entrada", "observacoes"},
         "chave": {"nome", "chave", "departamento", "empresa", "observacoes"},
         "achado": {"nome", "categoria", "departamento", "matricula", "encontrado_por", "entregue_a", "observacoes"},
     }[tipo]
@@ -505,6 +507,22 @@ def criar(registo: RegistoCriar, u: dict = Depends(exigir_turno)):
         return _obter(conn, cursor.lastrowid)
 
 
+def normalizar_telemovel(valor: str) -> str:
+    """Aceita «912 345 678», «+351 912345678», «00351…»; recusa números com menos de 9 algarismos."""
+    limpo = "".join(ch for ch in str(valor) if ch.isdigit() or ch == "+").strip()
+    if limpo.startswith("00"):
+        limpo = "+" + limpo[2:]
+    algarismos = limpo.lstrip("+")
+    if len(algarismos) < 9 or len(algarismos) > 15 or "+" in algarismos:
+        raise HTTPException(status_code=422, detail="Telemóvel inválido: escreva pelo menos 9 algarismos (ex.: 912 345 678).")
+    if limpo.startswith("+351") and len(algarismos) == 12:
+        n = algarismos[3:]
+        return f"+351 {n[:3]} {n[3:6]} {n[6:]}"
+    if not limpo.startswith("+") and len(algarismos) == 9:
+        return f"{algarismos[:3]} {algarismos[3:6]} {algarismos[6:]}"
+    return limpo
+
+
 @app.post("/api/registos/{registo_id}/hora")
 def corrigir_hora(registo_id: int, c: CorrecaoHora, u: dict = Depends(exigir_turno)):
     """Corrige a hora de início de um registo em curso. Fica guardada a hora original e quem corrigiu."""
@@ -541,6 +559,11 @@ def fechar(registo_id: int, fecho: Fecho = Fecho(), u: dict = Depends(exigir_tur
             raise HTTPException(status_code=409, detail=f"Este registo já foi concluído em {r['hora_fim']}.")
         km = fecho.km_entrada if r["tipo"] in ("viatura", "troca") else None
         entregue_a = fecho.entregue_a if r["tipo"] == "achado" else None
+        telemovel = None
+        if r["tipo"] == "troca":
+            telemovel = normalizar_telemovel(fecho.telemovel) if fecho.telemovel else r.get("telemovel")
+            if not telemovel:
+                raise HTTPException(status_code=422, detail="Indique o telemóvel para fechar o registo da viatura pessoal.")
         if r["tipo"] == "achado" and not entregue_a:
             raise HTTPException(status_code=422, detail="Indique a quem foi entregue o objeto.")
         if km is not None and r["km_saida"] is not None and km < r["km_saida"]:
@@ -550,8 +573,9 @@ def fechar(registo_id: int, fecho: Fecho = Fecho(), u: dict = Depends(exigir_tur
             observacoes = f"{observacoes} | {fecho.observacoes}" if observacoes else fecho.observacoes
         conn.execute(
             "UPDATE registos SET hora_fim = ?, km_entrada = COALESCE(?, km_entrada), observacoes = ?, "
-            "entregue_a = COALESCE(?, entregue_a), fechado_por = ?, atualizado_em = ? WHERE id = ?",
-            (db.agora(), km, observacoes, entregue_a, u["id"], db.agora(), registo_id))
+            "entregue_a = COALESCE(?, entregue_a), telemovel = COALESCE(?, telemovel), fechado_por = ?, "
+            "atualizado_em = ? WHERE id = ?",
+            (db.agora(), km, observacoes, entregue_a, telemovel, u["id"], db.agora(), registo_id))
         if km is not None:
             _atualizar_viatura(conn, r["matricula"], None, km)
         return _obter(conn, registo_id)

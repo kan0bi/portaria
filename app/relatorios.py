@@ -29,6 +29,7 @@ COLUNAS_CSV = [
     ("matricula_pessoal", "Matrícula (pessoal)"),
     ("lugar", "Lugar estacionamento"),
     ("etiqueta", "Etiqueta"),
+    ("telemovel", "Telemóvel"),
     ("encontrado_por", "Encontrado por"),
     ("entregue_a", "Entregue a (achados)"),
     ("km_saida", "Km saída"),

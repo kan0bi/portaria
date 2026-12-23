@@ -116,6 +116,7 @@ function renderTalaoRegisto(info, r) {
   } else if (r.tipo === "troca") {
     add("Viat. pessoal", r.matricula_pessoal);
     add("Etiqueta", r.etiqueta);
+    add("Telemóvel", r.telemovel);
     add("Lugar", r.lugar);
     add("Viat. empresa", r.matricula);
     add("Modelo", r.modelo);

@@ -21,7 +21,7 @@ SELECT_REGISTO = (
 
 COLUNAS_PESQUISA_GLOBAL = (
     "nome", "categoria", "departamento", "empresa", "documento", "pessoa_visitar",
-    "matricula", "modelo", "matricula_pessoal", "lugar", "etiqueta", "encontrado_por", "entregue_a", "destino", "chave", "edificio", "observacoes",
+    "matricula", "modelo", "matricula_pessoal", "lugar", "etiqueta", "telemovel", "encontrado_por", "entregue_a", "destino", "chave", "edificio", "observacoes",
 )
 
 
@@ -174,6 +174,8 @@ def linha_resumo(r: dict) -> dict:
             detalhes.append(f"Etiqueta {r['etiqueta']}")
         if r.get("lugar"):
             detalhes.append(f"Lugar {r['lugar']}")
+        if r.get("telemovel"):
+            detalhes.append(f"Tlm. {r['telemovel']}")
         if r.get("modelo"):
             detalhes.append(r["modelo"])
         if r.get("km_saida") is not None:

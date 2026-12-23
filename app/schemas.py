@@ -35,6 +35,7 @@ class RegistoBase(BaseModel):
     matricula_pessoal: Optional[str] = Field(default=None, max_length=20)
     lugar: Optional[str] = Field(default=None, max_length=30)
     etiqueta: Optional[str] = Field(default=None, max_length=30)
+    telemovel: Optional[str] = Field(default=None, max_length=30)
     encontrado_por: Optional[str] = Field(default=None, max_length=150)
     entregue_a: Optional[str] = Field(default=None, max_length=150)
     km_saida: Optional[int] = Field(default=None, ge=0, le=9_999_999)
@@ -69,8 +70,9 @@ class Fecho(BaseModel):
     km_entrada: Optional[int] = Field(default=None, ge=0, le=9_999_999)
     observacoes: Optional[str] = Field(default=None, max_length=1000)
     entregue_a: Optional[str] = Field(default=None, max_length=150)   # perdidos e achados
+    telemovel: Optional[str] = Field(default=None, max_length=30)     # viaturas pessoais, se faltar
 
-    @field_validator("observacoes", "entregue_a", mode="before")
+    @field_validator("observacoes", "entregue_a", "telemovel", mode="before")
     @classmethod
     def limpar(cls, v):
         return _limpar(v)

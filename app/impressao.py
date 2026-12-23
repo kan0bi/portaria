@@ -241,6 +241,7 @@ def talao_registo(r: dict, empresa: str, largura: int) -> bytes:
         t.par("Km saída", r.get("km_saida")).par("Km entrada", r.get("km_entrada"))
     elif tipo == "troca":
         t.par("Viat. pessoal", r.get("matricula_pessoal")).par("Etiqueta", r.get("etiqueta")).par("Lugar", r.get("lugar"))
+        t.par("Telemóvel", r.get("telemovel"))
         t.par("Viat. empresa", r.get("matricula")).par("Modelo", r.get("modelo")).par("Km saída", r.get("km_saida"))
     elif tipo == "achado":
         t.par("Local", r.get("categoria")).par("Sala/estúdio", r.get("departamento")).par("Viatura", r.get("matricula"))
