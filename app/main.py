@@ -16,7 +16,7 @@ from .auth import exigir_admin, exigir_turno, utilizador_atual, utilizador_ativo
 from .consultas import SELECT_REGISTO, descrever_filtros, linha_resumo, procurar
 from .email_service import ErroEmail, enviar, separar_destinatarios
 from .relatorios import gerar_csv, gerar_html_email, gerar_pdf
-from .schemas import (TIPOS_LABEL, ChaveIn, Definicoes, EdificioIn, ImapIn, ImpressoraIn, PedidoImpressao, SequenciaChaves, Fecho, Filtros, Login, ModeloEnvioIn, MudarPassword,
+from .schemas import (TIPOS_LABEL, ChaveIn, CorrecaoHora, Definicoes, EdificioIn, ImapIn, ImpressoraIn, PedidoImpressao, SequenciaChaves, Fecho, Filtros, Login, ModeloEnvioIn, MudarPassword,
                       NotasTurno, PedidoEmail, RegistoCriar, RegistoEditar, UtilizadorIn, ViaturaIn)
 
 STATIC_DIR = config.BASE_DIR / "static"
@@ -498,6 +498,29 @@ def criar(registo: RegistoCriar, u: dict = Depends(exigir_turno)):
         if tipo in ("viatura", "troca"):
             _atualizar_viatura(conn, dados["matricula"], dados.get("modelo"), dados.get("km_saida"))
         return _obter(conn, cursor.lastrowid)
+
+
+@app.post("/api/registos/{registo_id}/hora")
+def corrigir_hora(registo_id: int, c: CorrecaoHora, u: dict = Depends(exigir_turno)):
+    """Corrige a hora de início de um registo em curso. Fica guardada a hora original e quem corrigiu."""
+    from datetime import datetime, timedelta
+    nova = c.hora_inicio.replace(second=0, microsecond=0, tzinfo=None)
+    agora = datetime.now()
+    if nova > agora + timedelta(minutes=1):
+        raise HTTPException(status_code=422, detail="A hora não pode ser no futuro.")
+    if nova < agora - timedelta(hours=24):
+        raise HTTPException(status_code=422, detail="Só é possível corrigir até 24 horas para trás. "
+                                                    "Para mais, peça à administração.")
+    with db.ligacao() as conn:
+        r = _obter(conn, registo_id)
+        if r["hora_fim"]:
+            raise HTTPException(status_code=409, detail="Este registo já está fechado. Peça a correção à administração.")
+        nova_txt = nova.strftime(db.FORMATO_DATA_HORA)
+        conn.execute(
+            "UPDATE registos SET hora_original = COALESCE(hora_original, hora_inicio), hora_inicio = ?, "
+            "hora_corrigida_por = ?, hora_corrigida_em = ?, atualizado_em = ? WHERE id = ?",
+            (nova_txt, u["id"], db.agora(), db.agora(), registo_id))
+        return _obter(conn, registo_id)
 
 
 @app.post("/api/registos/{registo_id}/fechar")

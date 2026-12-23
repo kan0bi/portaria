@@ -523,3 +523,9 @@ table.dados .tipo-tag::before { content: ""; display: inline-block; width: 8px; 
 .legenda-mapa li { display: grid; grid-template-columns: 14px 1fr; column-gap: .5rem; align-items: baseline; align-content: start; line-height: 1.35; }
 .legenda-mapa .amostra { width: 14px; height: 14px; border-radius: 3px; flex: none; transform: translateY(1px); }
 .legenda-mapa span:not(.amostra) { grid-column: 2; color: var(--tinta-2); font-size: .86rem; }
+
+/* lápis ao lado da hora: corrigir a hora de início de um registo em curso */
+.linha-livro .quando .num { display: flex; align-items: center; gap: .3rem; }
+.lapis-hora { border: 0; background: none; padding: .2rem; margin: 0; border-radius: var(--r-peq); color: var(--tinta-3); cursor: pointer; display: inline-grid; place-items: center; }
+.lapis-hora svg { width: 17px; height: 17px; }
+.lapis-hora:hover, .lapis-hora:focus-visible { color: var(--guarita); background: var(--papel); }

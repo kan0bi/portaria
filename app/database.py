@@ -59,6 +59,9 @@ CREATE TABLE IF NOT EXISTS registos (
     etiqueta          TEXT,               -- viaturas pessoais: n.º da etiqueta entregue ao técnico
     encontrado_por    TEXT,               -- perdidos e achados: quem encontrou o objeto
     entregue_a        TEXT,               -- perdidos e achados: a quem foi entregue
+    hora_original     TEXT,               -- hora de início registada antes de ser corrigida
+    hora_corrigida_por INTEGER,           -- quem corrigiu a hora de início
+    hora_corrigida_em TEXT,
     km_saida          INTEGER,
     km_entrada        INTEGER,
     destino           TEXT,               -- viaturas: destino / motivo
@@ -287,7 +290,8 @@ def _migrar(conn) -> None:
     # colunas acrescentadas em versões mais recentes
     existentes = {r["name"] for r in conn.execute("PRAGMA table_info(registos)")}
     for coluna, definicao in (("chave_id", "INTEGER"), ("edificio", "TEXT"), ("etiqueta", "TEXT"),
-                                ("encontrado_por", "TEXT"), ("entregue_a", "TEXT")):
+                                ("encontrado_por", "TEXT"), ("entregue_a", "TEXT"),
+                                ("hora_original", "TEXT"), ("hora_corrigida_por", "INTEGER"), ("hora_corrigida_em", "TEXT")):
         if coluna not in existentes:
             conn.execute(f"ALTER TABLE registos ADD COLUMN {coluna} {definicao}")
     # registos de chaves antigos: liga-os à chave do quadro pelo código (chaves ainda sem edifício)

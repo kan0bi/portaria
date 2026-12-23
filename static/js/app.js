@@ -234,6 +234,7 @@ function detalheTexto(r, { semSala = false } = {}) {
     if (r.km_saida != null) p.push(r.km_entrada != null ? `${r.km_saida} → ${r.km_entrada} km` : `${r.km_saida} km à saída`);
   }
   if (r.observacoes) p.push(r.observacoes);
+  if (r.hora_original) p.push(`hora corrigida${r.hora_corrigida_por_nome ? ` por ${r.hora_corrigida_por_nome}` : ""} (registada às ${fmtHora(r.hora_original)})`);
   return p.map(esc).join(", ");
 }
 
@@ -484,7 +485,7 @@ function linhaLivro(r) {
   return `
     <div class="linha-livro" style="--cor:${t.cor}">
       <div class="faixa"></div>
-      <div class="quando"><span class="num">${esc(fmtHora(r.hora_inicio))}</span><small>há ${duracao(r.hora_inicio)}</small></div>
+      <div class="quando"><span class="num">${esc(fmtHora(r.hora_inicio))}<button class="lapis-hora" data-hora="${r.id}" title="Corrigir a hora de ${esc(t.inicio.toLowerCase())}" aria-label="Corrigir a hora de ${esc(t.inicio.toLowerCase())}">${ICONES.editar}</button></span><small>há ${duracao(r.hora_inicio)}${r.hora_original ? " · corrigida" : ""}</small></div>
       <div class="quem"><b>${esc(r.nome)}</b><span class="tipo">${esc(t.curto)}</span><div class="det">${detalheTexto(r) || "&nbsp;"}</div></div>
       <div class="placas">${placas}</div>
       <div class="botoes">
@@ -721,6 +722,53 @@ function abrirFormulario(tipo, registo = null, preenchido = {}) {
 
 /* ================================================================ baixa */
 async function obterRegisto(id) { return estado.ativos.find(r => r.id === id) || api("GET", `/api/registos/${id}`); }
+
+/* Corrigir a hora de início de um registo em curso (o vigilante anotou em papel e regista mais tarde) */
+async function corrigirHora(id) {
+  let r;
+  try { r = await obterRegisto(id); } catch (e) { toast(e.message, "erro"); return; }
+  const t = TIPOS[r.tipo];
+  const quando = t.inicio.toLowerCase();
+  const atual = paraDate(r.hora_inicio);
+  // a hora escolhida fica no dia de hoje; se ainda não chegou, é de ontem
+  const dataDe = hhmm => {
+    const [h, m] = hhmm.split(":").map(Number);
+    const d = new Date(); d.setHours(h, m, 0, 0);
+    if (d > new Date()) d.setDate(d.getDate() - 1);
+    return d;
+  };
+  abrirModal(`Corrigir hora de ${esc(quando)}`, `
+    <form id="formHora" autocomplete="off">
+      <p style="margin-top:0"><b>${esc(r.nome)}</b> · ${esc(t.curto)}<br>Hora registada: <b>${esc(fmtDH(r.hora_inicio))}</b>${r.hora_original ? ` <small>(original ${esc(fmtDH(r.hora_original))})</small>` : ""}</p>
+      <div class="grelha-form">
+        <label class="campo largo">Hora certa de ${esc(quando)} <input type="time" name="hora" required data-foco value="${atual ? hm(atual) : ""}"></label>
+      </div>
+      <p class="mini" id="horaPrevia"></p>
+      <div class="linha-acoes">
+        <button type="button" class="btn grande" data-cancelar>Cancelar</button>
+        <button class="btn primario grande">Guardar hora</button>
+      </div>
+    </form>`, { estreita: true, cor: t.cor });
+  const f = $("#formHora");
+  const previa = () => {
+    if (!f.hora.value) { $("#horaPrevia").textContent = ""; return; }
+    const d = dataDe(f.hora.value);
+    const ontem = isoData(d) !== isoData(new Date());
+    $("#horaPrevia").textContent = `Fica registado: ${fmtDH(isoData(d) + " " + hm(d) + ":00")}${ontem ? " (ontem)" : ""}. Pode corrigir até 24 horas para trás.`;
+  };
+  f.hora.addEventListener("input", previa); previa();
+  f.querySelector("[data-cancelar]").onclick = fecharModal;
+  f.onsubmit = async ev => {
+    ev.preventDefault();
+    const d = dataDe(f.hora.value);
+    try {
+      await api("POST", `/api/registos/${id}/hora`, { hora_inicio: `${isoData(d)}T${hm(d)}:00` });
+      toast(`Hora de ${quando} corrigida para ${hm(d)}.`, "ok");
+      fecharModal();
+      atualizarTudo();
+    } catch (e) { toast(e.message, "erro"); }
+  };
+}
 
 async function fecharRegisto(id) {
   const r = await obterRegisto(id);
@@ -1706,6 +1754,8 @@ function ligarEventos() {
   // Ações delegadas
   document.addEventListener("click", async ev => {
     if (ev.target.closest("#btnMapa")) { abrirMapa(); return; }
+    const lapis = ev.target.closest("[data-hora]");
+    if (lapis) { corrigirHora(Number(lapis.dataset.hora)); return; }
     const el = ev.target.closest("[data-novo],[data-fechar],[data-editar],[data-talao],[data-pag],[data-viatura-editar],[data-viatura-apagar],[data-editar-utilizador],[data-terminar-turno],[data-ver-turno],[data-editar-modelo],[data-enviar-modelo],[data-chave],[data-chave-editar],[data-chave-apagar],[data-edificio-editar],[data-edificio-apagar],[data-testar-imp],[data-editar-imp],[data-apagar-imp],[data-usar-imp],#segEdificios [data-edificio],[data-email],[data-arquivar],[data-apagar-email]");
     if (!el) return;
     const d = el.dataset;

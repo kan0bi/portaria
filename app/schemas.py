@@ -1,4 +1,5 @@
 """Modelos de dados (validação dos pedidos à API)."""
+from datetime import datetime
 from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
@@ -57,6 +58,11 @@ class RegistoEditar(RegistoBase):
     hora_inicio: Optional[str] = None  # "YYYY-MM-DDTHH:MM" ou "YYYY-MM-DD HH:MM:SS"
     hora_fim: Optional[str] = None
     reabrir: bool = False  # True = apaga a hora de fim (volta a "em curso")
+
+
+class CorrecaoHora(BaseModel):
+    """O vigilante corrige a hora de início de um registo em curso (ex.: anotou em papel e registou mais tarde)."""
+    hora_inicio: datetime
 
 
 class Fecho(BaseModel):

@@ -10,7 +10,8 @@ SELECT_REGISTO = (
     "(SELECT u.numero FROM utilizadores u WHERE u.id = registos.criado_por) AS registado_por_numero, "
     "(SELECT u.nome FROM utilizadores u WHERE u.id = registos.fechado_por) AS fechado_por_nome, "
     "(SELECT e.cor FROM chaves c JOIN edificios e ON e.id = c.edificio_id WHERE c.id = registos.chave_id) AS chave_cor, "
-    "(SELECT c.edificio_id FROM chaves c WHERE c.id = registos.chave_id) AS edificio_id"
+    "(SELECT c.edificio_id FROM chaves c WHERE c.id = registos.chave_id) AS edificio_id, "
+    "(SELECT u.nome FROM utilizadores u WHERE u.id = registos.hora_corrigida_por) AS hora_corrigida_por_nome"
 )
 
 COLUNAS_PESQUISA_GLOBAL = (
