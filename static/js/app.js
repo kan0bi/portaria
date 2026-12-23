@@ -435,10 +435,7 @@ function renderAcoes(contagem) {
       <span class="ico">${ICONES[k]}</span>
       <span><b>${TITULO_ACAO[k]}</b><span>${SUBTITULO[k]}${t.tecla ? `<kbd>${t.tecla}</kbd>` : ""}</span></span>
       <span class="contagem"><span class="num">${contagem[k] || 0}</span><small>${t.contagem}</small></span>
-    </button>`).join("") + `
-    <button class="acao acao-mapa" id="btnMapa" title="Ver o mapa das instalações">
-      <span class="ico">${ICONES.mapa}</span><b>Mapa</b>
-    </button>`;
+    </button>`).join("");
 }
 
 /* ========================================================= mapa das instalações */
