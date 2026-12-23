@@ -38,7 +38,7 @@ const $=i=>document.getElementById(i),stage=$('stage');
 const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const X=p=>(p-1270)/10,Z=p=>(p-780)/10;
 let S; // cena
-const st={roof:false,photo:false,mode:null,open:null,list:[],save:null,edit:null,spot:null};
+const st={roof:true,photo:false,mode:null,open:null,list:[],save:null,edit:null,spot:null};
 
 /* ---------- cena ---------- */
 function build(){
@@ -103,7 +103,7 @@ function build(){
    const rg=new THREE.BufferGeometry();rg.setAttribute('position',new THREE.Float32BufferAttribute(v,3));rg.computeVertexNormals();
    z.rm=z.rm||new THREE.MeshLambertMaterial({color:z.color,side:THREE.DoubleSide});
    const rf=new THREE.Mesh(rg,z.rm);rf.castShadow=true;rf.userData={zone:id};roofs.add(rf);hits.push(rf)})}
- roofs.visible=false;
+ roofs.visible=true;
  S={r,sc,cam,ct,m,hits,roofs,ctx,ground,sun,hemi,all:new THREE.Box3(new THREE.Vector3(X(128),0,Z(270)),new THREE.Vector3(X(2330),8,Z(1410)))};
  theme();size();view(null,.62,0,true);
  ct.addEventListener('change',draw);
@@ -180,7 +180,6 @@ function botoes(){$('fzone').innerHTML=Object.entries(ZONES).map(([k,z])=>`<opti
 botoes();
 $('zones').onclick=e=>{const b=e.target.closest('button');if(!b||!S)return;st.open=null;refresh();const p=S.ct.getPolarAngle()<.02?0:.62;view(b.dataset.z?ZONES[b.dataset.z].box:null,p,0)};
 $('top').onclick=()=>{if(S)view(null,S.ct.getPolarAngle()<.02?.62:0,0)};
-$('roof').onclick=()=>{if(!S)return;st.roof=S.roofs.visible=!st.roof;$('roof').setAttribute('aria-pressed',st.roof);draw()};
 $('photo').onclick=()=>{if(!S)return;st.photo=!st.photo;$('photo').setAttribute('aria-pressed',st.photo);
  if(!S.pic){const mt=new THREE.MeshBasicMaterial({map:new THREE.TextureLoader().load('/static/img/mapa-instalacoes.jpg?v=1',t=>{t.encoding=THREE.sRGBEncoding;t.anisotropy=8;mt.needsUpdate=true;draw()})});
   S.pic=new THREE.Mesh(new THREE.PlaneGeometry(255.4,145.6).rotateX(-Math.PI/2),mt);S.pic.position.set(X(1277),-.02,Z(728));S.sc.add(S.pic)}
