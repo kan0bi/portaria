@@ -34,6 +34,17 @@ app = FastAPI(title="Portaria & Receção", version=__version__, lifespan=ciclo_
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
 
 
+@app.middleware("http")
+async def sem_cache_antiga(request, call_next):
+    """As páginas e os ficheiros da aplicação são sempre confirmados junto do servidor (resposta 304 se não
+    mudaram). Assim, depois de uma atualização o browser nunca fica com versões antigas, nem dentro do mapa."""
+    resposta = await call_next(request)
+    caminho = request.url.path
+    if caminho in ("/", "/mapa", "/imprimir") or caminho.startswith("/static/"):
+        resposta.headers["Cache-Control"] = "no-cache"
+    return resposta
+
+
 # ------------------------------------------------------------------ utilitários
 
 def filtros_da_query(
