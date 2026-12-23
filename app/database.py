@@ -392,6 +392,30 @@ def _criar_admin_inicial(conn) -> None:
               "A palavra-passe tem de ser alterada no primeiro início de sessão.")
 
 
+# Contas de administração pedidas em dezembro de 2026. A palavra-passe inicial é comum a todas e
+# só serve para o primeiro acesso: a aplicação obriga cada pessoa a definir a sua.
+# Guarda-se apenas o resumo (hash) da palavra-passe inicial, nunca o texto.
+ADMINS_V165 = (
+    ("pedro.achando", "Pedro Achando"),
+    ("ana.cristina", "Ana Cristina"),
+    ("joaquim.carvalho", "Joaquim Carvalho"),
+    ("tania.nunes", "Tânia Nunes"),
+)
+_HASH_INICIAL_V165 = "pbkdf2_sha256$240000$dffc7eaf60404b6cbc58c554a7e3cb2e$1b3e285431602fc34f1abcbebfcfdab7f6d256d620bbf7be1bdc42a24c6f04ee"
+
+
+def _criar_admins_v165(conn) -> None:
+    """Uma única vez: cria as contas de administração novas (se o número ainda não existir)."""
+    if conn.execute("SELECT 1 FROM definicoes WHERE chave = 'admins_v165'").fetchone():
+        return
+    for numero, nome in ADMINS_V165:
+        if not conn.execute("SELECT 1 FROM utilizadores WHERE numero = ? COLLATE NOCASE", (numero,)).fetchone():
+            conn.execute("INSERT INTO utilizadores (numero, nome, perfil, password_hash, mudar_password) "
+                         "VALUES (?, ?, 'admin', ?, 1)", (numero, nome, _HASH_INICIAL_V165))
+            print(f"[INFO] Criada a conta de administração '{numero}' ({nome}).")
+    conn.execute("INSERT INTO definicoes (chave, valor) VALUES ('admins_v165', '1')")
+
+
 def inicializar() -> None:
     """Cria/migra as tabelas, ativa WAL, cria o admin inicial e faz a cópia de segurança diária."""
     with ligacao() as conn:
@@ -400,6 +424,7 @@ def inicializar() -> None:
         _migrar(conn)
         conn.executescript(INDICES)
         _criar_admin_inicial(conn)
+        _criar_admins_v165(conn)
         _criar_edificios_iniciais(conn)
         _atualizar_edificios_v16(conn)
         # a administração deixou de fazer turnos: fecha os que tenham ficado abertos
