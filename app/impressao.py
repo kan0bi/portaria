@@ -212,6 +212,7 @@ ROTULOS = {
     "visitante": ("VISITANTE", "Entrada", "Saída"),
     "troca": ("VIATURA PESSOAL", "Entrega", "Retorno"),
     "chave": ("CHAVE", "Entrega", "Devolução"),
+    "achado": ("PERDIDOS E ACHADOS", "Encontrado", "Entregue"),
 }
 
 
@@ -241,6 +242,9 @@ def talao_registo(r: dict, empresa: str, largura: int) -> bytes:
     elif tipo == "troca":
         t.par("Viat. pessoal", r.get("matricula_pessoal")).par("Etiqueta", r.get("etiqueta")).par("Lugar", r.get("lugar"))
         t.par("Viat. empresa", r.get("matricula")).par("Modelo", r.get("modelo")).par("Km saída", r.get("km_saida"))
+    elif tipo == "achado":
+        t.par("Local", r.get("categoria")).par("Sala/estúdio", r.get("departamento")).par("Viatura", r.get("matricula"))
+        t.par("Encontrado por", r.get("encontrado_por")).par("Entregue a", r.get("entregue_a"))
     elif tipo == "chave":
         t.par("Edifício", r.get("edificio")).par("Chave", r.get("chave")).par("Sala", r.get("departamento"))
         t.par("Entidade", r.get("empresa"))
@@ -252,7 +256,7 @@ def talao_registo(r: dict, empresa: str, largura: int) -> bytes:
     t.separador()
     if tipo == "visitante":
         t.alinhar("centro").linha("Devolva este talão na receção à saída.").alinhar("esq").linha().linha("Assinatura: ______________")
-    elif tipo in ("troca", "chave"):
+    elif tipo in ("troca", "chave", "achado"):
         t.linha().linha("Assinatura: ______________")
     t.alinhar("centro").linha(f"Impresso em {datetime.now().strftime('%d/%m/%Y %H:%M')}")
     return t.cortar().bytes()

@@ -3,7 +3,7 @@ from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
-Tipo = Literal["funcionario", "viatura", "visitante", "troca", "chave"]
+Tipo = Literal["funcionario", "viatura", "visitante", "troca", "chave", "achado"]
 
 TIPOS_LABEL = {
     "funcionario": "Funcionário",
@@ -11,6 +11,7 @@ TIPOS_LABEL = {
     "visitante": "Visitante",
     "troca": "Viatura pessoal",
     "chave": "Chave",
+    "achado": "Perdidos e achados",
 }
 
 
@@ -33,6 +34,8 @@ class RegistoBase(BaseModel):
     matricula_pessoal: Optional[str] = Field(default=None, max_length=20)
     lugar: Optional[str] = Field(default=None, max_length=30)
     etiqueta: Optional[str] = Field(default=None, max_length=30)
+    encontrado_por: Optional[str] = Field(default=None, max_length=150)
+    entregue_a: Optional[str] = Field(default=None, max_length=150)
     km_saida: Optional[int] = Field(default=None, ge=0, le=9_999_999)
     km_entrada: Optional[int] = Field(default=None, ge=0, le=9_999_999)
     destino: Optional[str] = Field(default=None, max_length=200)
@@ -59,8 +62,9 @@ class RegistoEditar(RegistoBase):
 class Fecho(BaseModel):
     km_entrada: Optional[int] = Field(default=None, ge=0, le=9_999_999)
     observacoes: Optional[str] = Field(default=None, max_length=1000)
+    entregue_a: Optional[str] = Field(default=None, max_length=150)   # perdidos e achados
 
-    @field_validator("observacoes", mode="before")
+    @field_validator("observacoes", "entregue_a", mode="before")
     @classmethod
     def limpar(cls, v):
         return _limpar(v)
@@ -207,8 +211,9 @@ class EdificioIn(BaseModel):
     nome: str = Field(min_length=1, max_length=80)
     cor: str = Field(pattern=r"^#[0-9a-fA-F]{6}$")
     ordem: int = 0
+    descricao: Optional[str] = Field(default=None, max_length=200)
 
-    @field_validator("nome", mode="before")
+    @field_validator("nome", "descricao", mode="before")
     @classmethod
     def limpar(cls, v):
         return v.strip() if isinstance(v, str) else v

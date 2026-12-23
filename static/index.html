@@ -124,6 +124,7 @@
           <button data-tipo="viatura">Viaturas</button>
           <button data-tipo="troca">Viaturas pessoais</button>
           <button data-tipo="chave">Chaves</button>
+          <button data-tipo="achado">Perdidos & Achados</button>
         </div>
         <label class="pesquisa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
           <input type="search" id="pesquisaAtivos" placeholder="Nome, sala, empresa ou matrícula" aria-label="Pesquisar no interior e em curso">
@@ -195,6 +196,7 @@
             <option value="troca">Viaturas pessoais</option>
             <option value="viatura,troca">Todas as viaturas</option>
             <option value="chave">Chaves</option>
+            <option value="achado">Perdidos e achados</option>
           </select>
         </label>
         <label class="campo">De <input type="date" name="data_inicio"></label>
@@ -287,6 +289,7 @@
                 <label class="check"><input type="checkbox" name="tipo" value="visitante" checked> Clientes, freelancers e visitantes</label>
                 <label class="check"><input type="checkbox" name="tipo" value="troca" checked> Viaturas pessoais dos técnicos</label>
                 <label class="check"><input type="checkbox" name="tipo" value="chave" checked> Chaves das salas</label>
+                <label class="check"><input type="checkbox" name="tipo" value="achado" checked> Perdidos e achados</label>
               </div>
               <label class="campo">Estado
                 <select name="estado"><option value="todos">Todos</option><option value="ativos">Só em curso</option><option value="concluidos">Só concluídos</option></select>
@@ -503,6 +506,7 @@
           <form id="formEdificio" class="form-edificio" autocomplete="off">
             <input type="hidden" name="id">
             <label class="campo">Nome do edifício <input type="text" name="nome" required placeholder="ex.: Edifício 6"></label>
+            <label class="campo">Descrição <small>(opcional)</small><input type="text" name="descricao" maxlength="200" placeholder="ex.: Nova Imagem"></label>
             <div class="campo"><span class="rotulo">Cor das etiquetas</span>
               <div class="paleta" id="paletaCores"></div>
             </div>

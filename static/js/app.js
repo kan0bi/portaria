@@ -112,6 +112,7 @@ const ICONES = {
   editar: SVG('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/>'),
   certo: SVG('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   chave: SVG('<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M14 9l2 2"/>'),
+  achado: SVG('<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5.5 5.5"/><path d="M8.5 8.8a2.2 2.2 0 1 1 3 2c-.6.3-1 .8-1 1.4"/><path d="M10.5 14.3v.01"/>'),
 };
 
 /* ========================================================= os 4 tipos */
@@ -182,10 +183,23 @@ const TIPOS = {
     ],
   },
 };
-const SUBTITULO = { funcionario: "Entrada", viatura: "Saída da viatura", visitante: "Entrada", troca: "Técnico deixa o carro", chave: "Entregar chave" };
+TIPOS.achado = {
+  titulo: "Perdidos e achados", curto: "Achado", cor: "var(--achado)", tecla: "F4",
+  inicio: "Encontrado", fim: "Entregue", acaoAbrir: "Registar objeto encontrado", acaoFechar: "Registar entrega",
+  estadoAtivo: "Por entregar", contagem: "por entregar",
+  campos: [
+    { n: "nome", l: "Objeto encontrado", req: true, largo: true, ph: "ex.: carteira castanha, telemóvel, chaves de casa" },
+    { n: "categoria", l: "Onde foi encontrado", t: "select", opcoes: ["Sala", "Viatura", "Estúdio", "Outro"] },
+    { n: "departamento", l: "Sala, estúdio ou local", dl: "departamento" },
+    { n: "matricula", l: "Matrícula da viatura", ajuda: "se foi numa viatura", mat: true },
+    { n: "encontrado_por", l: "Encontrado por", dl: "nome" },
+    { n: "observacoes", l: "Observações", t: "textarea", largo: true, ph: "ex.: guardado na gaveta 2 da receção" },
+  ],
+};
+const SUBTITULO = { funcionario: "Entrada", viatura: "", visitante: "Entrada", troca: "", chave: "Entregar chave", achado: "Objeto encontrado" };
 /* tipos com botão no painel (os visitantes saíram do painel; os registos antigos continuam no histórico) */
-const TIPOS_PAINEL = ["funcionario", "viatura", "troca", "chave"];
-const TITULO_ACAO = { funcionario: "Funcionário", viatura: "Viatura da frota", visitante: "Visitante", troca: "Viaturas pessoais", chave: "Chave de sala" };
+const TIPOS_PAINEL = ["funcionario", "viatura", "chave", "troca", "achado"];
+const TITULO_ACAO = { funcionario: "Funcionário", viatura: "Viatura da frota", visitante: "Visitante", troca: "Viaturas pessoais", chave: "Chave de sala", achado: "Perdidos & Achados" };
 const chaveMini = (c, cor) => (c ? `<span class="chave-mini${cor ? " com-cor" : ""}" style="${cor ? varsCor(cor) : ""}">${esc(c)}</span>` : "—");
 
 function badgeEstado(r) {
@@ -207,6 +221,12 @@ function detalheTexto(r, { semSala = false } = {}) {
   } else if (r.tipo === "chave") {
     if (r.departamento && !semSala) p.push(r.departamento);
     if (r.empresa) p.push(r.empresa);
+  } else if (r.tipo === "achado") {
+    if (r.categoria) p.push(`encontrado em: ${r.categoria}`);
+    if (r.departamento && !semSala) p.push(r.departamento);
+    if (r.matricula) p.push(r.matricula);
+    if (r.encontrado_por) p.push(`por ${r.encontrado_por}`);
+    if (r.entregue_a) p.push(`entregue a ${r.entregue_a}`);
   } else if (r.tipo === "troca") {
     if (r.lugar) p.push(`lugar ${r.lugar}`);
     if (r.modelo) p.push(r.modelo);
@@ -419,7 +439,7 @@ function renderAcoes(contagem) {
 function textoPesquisavel(r) {
   return [r.nome, r.departamento, r.empresa, r.pessoa_visitar, r.matricula, r.matricula_pessoal,
     (r.matricula || "").replace(/-/g, ""), (r.matricula_pessoal || "").replace(/-/g, ""),
-    r.modelo, r.destino, r.lugar, r.etiqueta, r.documento, r.categoria, r.chave, r.observacoes]
+    r.modelo, r.destino, r.lugar, r.etiqueta, r.encontrado_por, r.entregue_a, r.documento, r.categoria, r.chave, r.observacoes]
     .filter(Boolean).join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }
 
@@ -496,7 +516,7 @@ function htmlCampo(c, valor) {
   const id = `f_${c.n}`;
   const rotulo = `<span>${esc(c.l)}${c.req ? ' <span class="req">*</span>' : ""}${c.ajuda ? ` <small>(${esc(c.ajuda)})</small>` : ""}</span>`;
   const v = valor == null ? "" : valor;
-  const comum = `id="${id}" name="${c.n}" ${c.req ? "required" : ""}`;
+  const comum = `id="${id}" name="${c.n}" ${c.req ? "required" : ""} ${c.ph ? `placeholder="${esc(c.ph)}"` : ""}`;
   let input;
   if (c.t === "edificio") {
     const ed = edificioDe(v);
@@ -692,6 +712,31 @@ async function fecharRegisto(id) {
       toast(r.tipo === "chave" ? `Chave ${r.chave} devolvida por ${r.nome}.` : `${t.fim} registada: ${r.nome} (${duracao(r.hora_inicio)}).`, "ok");
       atualizarTudo();
     } catch (e) { toast(e.message, "erro"); }
+    return;
+  }
+  if (r.tipo === "achado") {
+    abrirModal(esc(t.acaoFechar), `
+      <form id="formFecho" autocomplete="off">
+        <p style="margin-top:0"><b>${esc(r.nome)}</b>${r.departamento || r.categoria ? `, encontrado em ${esc(r.departamento || r.categoria)}` : ""}${r.encontrado_por ? ` por ${esc(r.encontrado_por)}` : ""}, há ${duracao(r.hora_inicio)}.</p>
+        <div class="grelha-form">
+          <label class="campo largo">Entregue a <input type="text" name="entregue_a" required data-foco placeholder="nome de quem recebeu o objeto"></label>
+          <label class="campo largo">Observações <small>(opcional)</small><input type="text" name="observacoes" placeholder="ex.: identificou-se com o cartão de funcionário"></label>
+        </div>
+        <div class="linha-acoes">
+          <button type="button" class="btn grande" data-cancelar>Cancelar</button>
+          <button class="btn saida grande">${ICONES.certo}${esc(t.acaoFechar)}</button>
+        </div>
+      </form>`, { estreita: true, cor: t.cor });
+    $("#formFecho [data-cancelar]").onclick = fecharModal;
+    $("#formFecho").onsubmit = async ev => {
+      ev.preventDefault();
+      try {
+        await api("POST", `/api/registos/${id}/fechar`, { entregue_a: ev.target.entregue_a.value.trim(), observacoes: ev.target.observacoes.value.trim() || null });
+        toast(`${r.nome} entregue a ${ev.target.entregue_a.value.trim()}.`, "ok");
+        fecharModal();
+        atualizarTudo();
+      } catch (e) { toast(e.message, "erro"); }
+    };
     return;
   }
   const lembrete = r.tipo === "troca"
@@ -1267,14 +1312,14 @@ function renderQuadro() {
   for (const c of lista) {
     const chave = c.edificio_id || 0;
     let g = grupos.find(x => x.id === chave);
-    if (!g) grupos.push(g = { id: chave, nome: c.edificio || "Sem edifício", cor: c.cor || SEM_EDIFICIO, chaves: [] });
+    if (!g) grupos.push(g = { id: chave, nome: c.edificio || "Sem edifício", descricao: c.edificio_descricao || "", cor: c.cor || SEM_EDIFICIO, chaves: [] });
     g.chaves.push(c);
   }
   $("#quadroChaves").innerHTML = grupos.map(g => {
     const todas = visiveis.filter(c => (c.edificio_id || 0) === g.id);
     const n = todas.filter(c => c.registo_id).length;
     return `<section class="grupo-edificio" style="${varsCor(g.cor)}">
-      <header><span class="amostra"></span><h3>${esc(g.nome)}</h3><span class="subtil">${n ? `${n} de ${todas.length} entregues` : `${todas.length} chaves, todas no quadro`}</span></header>
+      <header><span class="amostra"></span><h3>${esc(g.nome)}</h3>${g.descricao ? `<span class="ed-descricao">${esc(g.descricao)}</span>` : ""}<span class="subtil">${n ? `${n} de ${todas.length} entregues` : `${todas.length} chaves, todas no quadro`}</span></header>
       <div class="quadro-chaves">${g.chaves.map(etiquetaChave).join("")}</div>
     </section>`;
   }).join("");
@@ -1315,7 +1360,7 @@ function renderEdificiosAdmin() {
   $("#listaEdificios").innerHTML = estado.edificios.length ? estado.edificios.map(e => `
     <div class="cartao-edificio" style="${varsCor(e.cor)}">
       <span class="amostra">1</span>
-      <div><b>${esc(e.nome)}</b><span class="mini">${esc(nomeCor(e.cor))}, ${e.n_chaves} chave(s)${e.n_entregues ? `, ${e.n_entregues} entregue(s)` : ""}</span></div>
+      <div><b>${esc(e.nome)}</b>${e.descricao ? `<span class="mini">${esc(e.descricao)}</span>` : ""}<span class="mini">${esc(nomeCor(e.cor))}, ${e.n_chaves} chave(s)${e.n_entregues ? `, ${e.n_entregues} entregue(s)` : ""}</span></div>
       <button class="btn peq" data-edificio-editar='${esc(JSON.stringify(e))}'>Editar</button>
       <button class="btn peq perigo" data-edificio-apagar='${esc(JSON.stringify(e))}'>Remover</button>
     </div>`).join("")
@@ -1686,7 +1731,7 @@ function ligarEventos() {
       try { await api("DELETE", `/api/impressoras/${i.id}`); carregarImpressoras(); } catch (e) { toast(e.message, "erro"); }
     } else if (d.edificioEditar) {
       const e = JSON.parse(d.edificioEditar), f = $("#formEdificio");
-      f.id.value = e.id; f.nome.value = e.nome; f.ordem.value = e.ordem || ""; montarPaleta(e.cor);
+      f.id.value = e.id; f.nome.value = e.nome; f.descricao.value = e.descricao || ""; f.ordem.value = e.ordem || ""; montarPaleta(e.cor);
       $("#btnGuardarEdificio").textContent = "Guardar alterações"; f.nome.focus();
     } else if (d.edificioApagar) {
       const e = JSON.parse(d.edificioApagar);
@@ -1718,7 +1763,7 @@ function ligarEventos() {
   document.addEventListener("keydown", ev => {
     const modalAberto = !$("#modal").classList.contains("hidden");
     if (ev.key === "Escape" && modalAberto) fecharModal();
-    const atalhos = { F1: "funcionario", F2: "viatura", F3: "troca" };
+    const atalhos = { F1: "funcionario", F2: "viatura", F3: "troca", F4: "achado" };
     if (atalhos[ev.key] && !modalAberto && !$("#app").classList.contains("hidden")) { ev.preventDefault(); abrirFormulario(atalhos[ev.key]); }
   });
 
@@ -1831,7 +1876,7 @@ function ligarEventos() {
     ev.preventDefault();
     const f = ev.target;
     try {
-      await api("PUT", "/api/edificios", { id: f.id.value ? Number(f.id.value) : null, nome: f.nome.value.trim(), cor: f.cor.value, ordem: f.ordem.value ? Number(f.ordem.value) : 0 });
+      await api("PUT", "/api/edificios", { id: f.id.value ? Number(f.id.value) : null, nome: f.nome.value.trim(), descricao: f.descricao.value.trim() || null, cor: f.cor.value, ordem: f.ordem.value ? Number(f.ordem.value) : 0 });
       toast(`${f.nome.value.trim()} guardado.`, "ok");
       f.reset(); f.id.value = ""; montarPaleta(); $("#btnGuardarEdificio").textContent = "Adicionar edifício"; carregarChavesAdmin();
     } catch (e) { toast(e.message, "erro"); }

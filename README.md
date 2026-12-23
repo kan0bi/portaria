@@ -221,8 +221,10 @@ O e-mail inclui uma **tabela HTML no corpo** e, à escolha, **CSV** (abre direta
 
 ### Painel
 - **Régua do turno** no topo: linha temporal desde o início do turno, com cada movimento marcado e a hora atual a âmbar.
-- **4 botões grandes** para novos registos (Funcionário, Viatura da frota, Viaturas pessoais, Chave de sala), com a contagem de cada tipo no interior ou fora. Atalhos de teclado: **F1** Funcionário, **F2** Viatura, **F3** Viaturas pessoais.
+- **5 botões grandes** para novos registos (Funcionário, Viatura da frota, Chave de sala, Viaturas pessoais, Perdidos & Achados), com a contagem de cada tipo no interior ou fora. Atalhos de teclado: **F1** Funcionário, **F2** Viatura, **F3** Viaturas pessoais, **F4** Perdidos & Achados.
 - **Viaturas pessoais:** o técnico deixa o carro pessoal no parque e leva uma viatura da empresa; regista-se o **n.º da etiqueta** entregue (opcional, não pode estar repetido entre as viaturas pessoais em curso).
+- **Perdidos & Achados:** regista objetos encontrados em salas, viaturas ou estúdios (objeto, local, quem encontrou) e, quando o dono aparece, a quem foi entregue.
+- **Edifícios com descrição:** no quadro de chaves aparece ao lado do nome o que fica em cada edifício (ex.: Edifício 7, Est. 3, Est. 4, NBN, Refeitório, Garagem). A descrição edita-se em Administração › Chaves.
 - O registo de visitantes saiu do painel; os registos antigos de visitantes continuam no histórico e nos relatórios.
 - A data/hora de início é gravada automaticamente.
 - Cada linha "em curso" tem um botão verde para dar **baixa com 1 clique** (saída, regresso ou retorno). Nas viaturas abre-se uma pequena janela para os **km de entrada**, que são opcionais (basta carregar em Enter).

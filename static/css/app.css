@@ -31,6 +31,7 @@
   --troca: #2a8577;
   --chave: #a3405f;
   --chave-fundo: #f8ebef;
+  --achado: #5b6b2e;
 
   --f-texto: "Barlow", "Segoe UI", system-ui, sans-serif;
   --f-sinal: "Barlow Condensed", "Arial Narrow", "Segoe UI", sans-serif;
@@ -502,6 +503,11 @@ table.dados .tipo-tag::before { content: ""; display: inline-block; width: 8px; 
 .guarita-painel .empresa { display: inline-flex; flex-direction: column; align-items: center; align-self: flex-start; }
 .guarita-painel .empresa .logo-entrada { margin-bottom: .5rem; }
 .guarita-painel .nome-app { font-family: var(--f-sinal); font-weight: 600; font-size: 1.9rem; letter-spacing: .08em; line-height: 1; text-align: center; }
+/* «Portaria» centrado com o texto GRUPO NOVA IMAGEM (que fica 4,2% à direita do centro do logótipo) */
+.guarita-painel .empresa .nome-app { align-self: stretch; padding-left: 8.45%; padding-right: 0; }
 
 /* viaturas pessoais: número da etiqueta */
 .etq { display: inline-block; font-family: var(--f-sinal); font-weight: 600; font-size: .8rem; padding: .05rem .4rem; border-radius: .3rem; background: var(--sinal); color: var(--tinta); margin-top: .25rem; }
+
+/* quadro de chaves: o que fica em cada edifício, ao lado do nome */
+.grupo-edificio header .ed-descricao { font-weight: 500; color: var(--tinta-2, #3b5057); padding: .1rem .55rem; border-left: 3px solid var(--ed, currentColor); }

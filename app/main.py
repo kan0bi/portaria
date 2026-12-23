@@ -114,6 +114,7 @@ def _validar_e_preparar(dados: dict, tipo: str, conn, ignorar_id: Optional[int] 
         "troca": [("nome", "Nome"), ("matricula_pessoal", "Matrícula da viatura pessoal"),
                   ("matricula", "Matrícula da viatura da empresa")],
         "chave": [("chave", "Chave"), ("nome", "Entregue a")],
+        "achado": [("nome", "Objeto encontrado")],
     }[tipo]
     em_falta = [rotulo for campo, rotulo in obrigatorios if not dados.get(campo)]
     if em_falta:
@@ -125,6 +126,7 @@ def _validar_e_preparar(dados: dict, tipo: str, conn, ignorar_id: Optional[int] 
         "visitante": {"nome", "categoria", "empresa", "documento", "pessoa_visitar", "departamento", "observacoes"},
         "troca": {"nome", "matricula_pessoal", "lugar", "etiqueta", "matricula", "modelo", "km_saida", "km_entrada", "observacoes"},
         "chave": {"nome", "chave", "departamento", "empresa", "observacoes"},
+        "achado": {"nome", "categoria", "departamento", "matricula", "encontrado_por", "entregue_a", "observacoes"},
     }[tipo]
     for campo in list(dados.keys()):
         if campo in RegistoCriar.model_fields and campo != "tipo" and campo not in aplicaveis:
@@ -143,6 +145,10 @@ def _validar_e_preparar(dados: dict, tipo: str, conn, ignorar_id: Optional[int] 
             f"AND norm(nome) = ? {excluir}", [db.normalizar_texto(dados['nome'])] + extra).fetchone()
         if existe:
             raise HTTPException(status_code=409, detail=f"{dados['nome']} já tem uma entrada em curso (registo n.º {existe['id']}).")
+
+    if tipo == "achado":
+        if dados.get("categoria") not in (None, "Sala", "Viatura", "Estúdio", "Outro"):
+            raise HTTPException(status_code=422, detail="Local inválido: use Sala, Viatura, Estúdio ou Outro.")
 
     if tipo in ("viatura", "troca"):
         existe = conn.execute(
@@ -502,6 +508,9 @@ def fechar(registo_id: int, fecho: Fecho = Fecho(), u: dict = Depends(exigir_tur
         if r["hora_fim"]:
             raise HTTPException(status_code=409, detail=f"Este registo já foi concluído em {r['hora_fim']}.")
         km = fecho.km_entrada if r["tipo"] in ("viatura", "troca") else None
+        entregue_a = fecho.entregue_a if r["tipo"] == "achado" else None
+        if r["tipo"] == "achado" and not entregue_a:
+            raise HTTPException(status_code=422, detail="Indique a quem foi entregue o objeto.")
         if km is not None and r["km_saida"] is not None and km < r["km_saida"]:
             raise HTTPException(status_code=422, detail=f"Os km de entrada ({km}) são inferiores aos de saída ({r['km_saida']}).")
         observacoes = r["observacoes"]
@@ -509,8 +518,8 @@ def fechar(registo_id: int, fecho: Fecho = Fecho(), u: dict = Depends(exigir_tur
             observacoes = f"{observacoes} | {fecho.observacoes}" if observacoes else fecho.observacoes
         conn.execute(
             "UPDATE registos SET hora_fim = ?, km_entrada = COALESCE(?, km_entrada), observacoes = ?, "
-            "fechado_por = ?, atualizado_em = ? WHERE id = ?",
-            (db.agora(), km, observacoes, u["id"], db.agora(), registo_id))
+            "entregue_a = COALESCE(?, entregue_a), fechado_por = ?, atualizado_em = ? WHERE id = ?",
+            (db.agora(), km, observacoes, entregue_a, u["id"], db.agora(), registo_id))
         if km is not None:
             _atualizar_viatura(conn, r["matricula"], None, km)
         return _obter(conn, registo_id)
@@ -627,13 +636,15 @@ def guardar_edificio(e: EdificioIn):
             antigo = conn.execute("SELECT nome FROM edificios WHERE id = ?", (e.id,)).fetchone()
             if not antigo:
                 raise HTTPException(status_code=404, detail="Edifício não encontrado.")
-            conn.execute("UPDATE edificios SET nome = ?, cor = ?, ordem = ? WHERE id = ?", (e.nome, e.cor.lower(), e.ordem, e.id))
+            conn.execute("UPDATE edificios SET nome = ?, cor = ?, ordem = ?, descricao = ? WHERE id = ?",
+                         (e.nome, e.cor.lower(), e.ordem, e.descricao or None, e.id))
             # chaves ainda entregues passam a mostrar o nome novo
             conn.execute("UPDATE registos SET edificio = ? WHERE tipo = 'chave' AND hora_fim IS NULL AND chave_id IN "
                          "(SELECT id FROM chaves WHERE edificio_id = ?)", (e.nome, e.id))
             return {"ok": True, "id": e.id}
         ordem = e.ordem or conn.execute("SELECT IFNULL(MAX(ordem), 0) + 1 FROM edificios").fetchone()[0]
-        cur = conn.execute("INSERT INTO edificios (nome, cor, ordem) VALUES (?,?,?)", (e.nome, e.cor.lower(), ordem))
+        cur = conn.execute("INSERT INTO edificios (nome, cor, ordem, descricao) VALUES (?,?,?,?)",
+                           (e.nome, e.cor.lower(), ordem, e.descricao or None))
     return {"ok": True, "id": cur.lastrowid}
 
 
@@ -656,7 +667,7 @@ def quadro_de_chaves():
     """Todas as chaves do quadro, com o edifício e quem as tem neste momento."""
     with db.ligacao() as conn:
         linhas = conn.execute(
-            "SELECT c.*, e.nome AS edificio, e.cor AS cor, r.id AS registo_id, r.nome AS entregue_a, "
+            "SELECT c.*, e.nome AS edificio, e.cor AS cor, e.descricao AS edificio_descricao, r.id AS registo_id, r.nome AS entregue_a, "
             "r.empresa AS entidade, r.hora_inicio AS desde, "
             "(SELECT u.nome FROM utilizadores u WHERE u.id = r.criado_por) AS entregue_por "
             "FROM chaves c LEFT JOIN edificios e ON e.id = c.edificio_id "

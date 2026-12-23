@@ -12,6 +12,7 @@ const TIPOS = {
   visitante: { titulo: "Visitante", inicio: "Entrada", fim: "Saída" },
   troca: { titulo: "Viatura pessoal", inicio: "Entrega", fim: "Retorno" },
   chave: { titulo: "Chave de sala", inicio: "Entrega", fim: "Devolução" },
+  achado: { titulo: "Perdidos e achados", inicio: "Encontrado", fim: "Entregue" },
 };
 
 function esc(v) {
@@ -106,6 +107,12 @@ function renderTalaoRegisto(info, r) {
     add("Chave", r.chave);
     add("Sala", r.departamento);
     add("Entidade", r.empresa);
+  } else if (r.tipo === "achado") {
+    add("Local", r.categoria);
+    add("Sala/estúdio", r.departamento);
+    add("Viatura", r.matricula);
+    add("Encontrado por", r.encontrado_por);
+    add("Entregue a", r.entregue_a);
   } else if (r.tipo === "troca") {
     add("Viat. pessoal", r.matricula_pessoal);
     add("Etiqueta", r.etiqueta);
@@ -132,7 +139,7 @@ function renderTalaoRegisto(info, r) {
     <div class="sep"></div>
     ${r.tipo === "visitante" ? `<div class="centro">Devolva este talão na receção à saída.</div><br><div>Assinatura: _______________</div>` : ""}
     ${r.tipo === "troca" ? `<div>Assinatura técnico: __________</div>` : ""}
-    ${r.tipo === "chave" ? `<br><div>Assinatura: _______________</div>` : ""}
+    ${r.tipo === "chave" || r.tipo === "achado" ? `<br><div>Assinatura: _______________</div>` : ""}
     <div class="centro" style="margin-top:2mm">Impresso em ${agora()}</div>`;
 }
 

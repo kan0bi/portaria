@@ -45,9 +45,9 @@ CREATE INDEX IF NOT EXISTS idx_turnos_fim  ON turnos(fim);
 
 CREATE TABLE IF NOT EXISTS registos (
     id                INTEGER PRIMARY KEY AUTOINCREMENT,
-    tipo              TEXT NOT NULL CHECK (tipo IN ('funcionario','viatura','visitante','troca','chave')),
-    nome              TEXT NOT NULL,      -- funcionário / condutor / visitante / técnico / quem levou a chave
-    categoria         TEXT,               -- visitantes: Cliente | Freelancer | Visitante | Fornecedor
+    tipo              TEXT NOT NULL CHECK (tipo IN ('funcionario','viatura','visitante','troca','chave','achado')),
+    nome              TEXT NOT NULL,      -- funcionário / condutor / visitante / técnico / quem levou a chave / objeto achado
+    categoria         TEXT,               -- visitantes: Cliente | Freelancer | ...; achados: Sala | Viatura | Estúdio | Outro
     departamento      TEXT,               -- departamento / sala / sala de destino
     empresa           TEXT,               -- visitantes: empresa / entidade
     documento         TEXT,               -- visitantes: CC / BI / NIF (opcional)
@@ -57,6 +57,8 @@ CREATE TABLE IF NOT EXISTS registos (
     matricula_pessoal TEXT,               -- troca: viatura pessoal que fica no parque
     lugar             TEXT,               -- troca: lugar de estacionamento
     etiqueta          TEXT,               -- viaturas pessoais: n.º da etiqueta entregue ao técnico
+    encontrado_por    TEXT,               -- perdidos e achados: quem encontrou o objeto
+    entregue_a        TEXT,               -- perdidos e achados: a quem foi entregue
     km_saida          INTEGER,
     km_entrada        INTEGER,
     destino           TEXT,               -- viaturas: destino / motivo
@@ -280,9 +282,12 @@ def _bloco_schema(nome: str) -> str:
 def _migrar(conn) -> None:
     _migrar_registos(conn)
     _migrar_chaves(conn)
+    if "descricao" not in {r["name"] for r in conn.execute("PRAGMA table_info(edificios)")}:
+        conn.execute("ALTER TABLE edificios ADD COLUMN descricao TEXT")
     # colunas acrescentadas em versões mais recentes
     existentes = {r["name"] for r in conn.execute("PRAGMA table_info(registos)")}
-    for coluna, definicao in (("chave_id", "INTEGER"), ("edificio", "TEXT"), ("etiqueta", "TEXT")):
+    for coluna, definicao in (("chave_id", "INTEGER"), ("edificio", "TEXT"), ("etiqueta", "TEXT"),
+                                ("encontrado_por", "TEXT"), ("entregue_a", "TEXT")):
         if coluna not in existentes:
             conn.execute(f"ALTER TABLE registos ADD COLUMN {coluna} {definicao}")
     # registos de chaves antigos: liga-os à chave do quadro pelo código (chaves ainda sem edifício)
@@ -309,7 +314,7 @@ def _migrar_registos(conn) -> None:
     """Bases de dados de versões anteriores: reconstrói a tabela de registos (novo tipo 'chave'
     e colunas de vigilante/turno), copiando todos os dados existentes."""
     sql = conn.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name='registos'").fetchone()[0]
-    if "'chave'" in sql:
+    if "'achado'" in sql:
         return
     print("[INFO] A atualizar a tabela de registos para a nova versão…")
     antigas = [r["name"] for r in conn.execute("PRAGMA table_info(registos)")]
@@ -330,8 +335,36 @@ EDIFICIOS_INICIAIS = [
     ("Edifício 6", "#2f6db5"),       # azul
     ("Edifício 7", "#2e8b57"),       # verde
     ("Edifício 8", "#e0b81f"),       # amarelo
-    ("Zona do Parque", "#c0392b"),   # vermelho
+    ("Parque Externo", "#c0392b"),   # vermelho
+    ("Chaves Várias", "#7a5a9e"),    # roxo
 ]
+
+# Descrição de cada edifício (mostrada ao lado do nome no quadro de chaves) — v1.6
+DESCRICOES_EDIFICIOS = {
+    "Edifício 6": "Nova Imagem",
+    "Edifício 7": "Est. 3, Est. 4, NBN, Refeitório, Garagem",
+    "Edifício 8": "Light Film, Laboratório",
+    "Parque Externo": "Armazéns, Oficina, Portões",
+}
+
+
+def _atualizar_edificios_v16(conn) -> None:
+    """Uma única vez: «Zona do Parque» passa a «Parque Externo», descrições dos edifícios
+    e novo grupo «Chaves Várias»."""
+    if conn.execute("SELECT 1 FROM definicoes WHERE chave = 'edificios_v16'").fetchone():
+        return
+    if not conn.execute("SELECT 1 FROM edificios WHERE nome = 'Parque Externo' COLLATE NOCASE").fetchone():
+        conn.execute("UPDATE edificios SET nome = 'Parque Externo' WHERE nome = 'Zona do Parque' COLLATE NOCASE")
+        conn.execute("UPDATE registos SET edificio = 'Parque Externo' WHERE tipo = 'chave' AND hora_fim IS NULL "
+                     "AND edificio = 'Zona do Parque'")
+    for nome, descricao in DESCRICOES_EDIFICIOS.items():
+        conn.execute("UPDATE edificios SET descricao = ? WHERE nome = ? COLLATE NOCASE "
+                     "AND (descricao IS NULL OR descricao = '')", (descricao, nome))
+    if conn.execute("SELECT COUNT(*) FROM edificios").fetchone()[0] and \
+            not conn.execute("SELECT 1 FROM edificios WHERE nome = 'Chaves Várias' COLLATE NOCASE").fetchone():
+        ordem = conn.execute("SELECT IFNULL(MAX(ordem), 0) + 1 FROM edificios").fetchone()[0]
+        conn.execute("INSERT INTO edificios (nome, cor, ordem) VALUES ('Chaves Várias', '#7a5a9e', ?)", (ordem,))
+    conn.execute("INSERT INTO definicoes (chave, valor) VALUES ('edificios_v16', '1')")
 
 
 def _criar_edificios_iniciais(conn) -> None:
@@ -364,6 +397,7 @@ def inicializar() -> None:
         conn.executescript(INDICES)
         _criar_admin_inicial(conn)
         _criar_edificios_iniciais(conn)
+        _atualizar_edificios_v16(conn)
         # a administração deixou de fazer turnos: fecha os que tenham ficado abertos
         conn.execute("UPDATE turnos SET fim = ?, notas_fim = COALESCE(notas_fim, "
                      "'Fechado automaticamente: a administração não faz turnos.') "
