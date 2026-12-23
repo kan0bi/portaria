@@ -169,7 +169,8 @@ def linha_resumo(r: dict) -> dict:
         if r.get("entregue_a"):
             detalhes.append(f"Entregue a {r['entregue_a']}")
     elif t == "troca":
-        matricula = f"Frota: {r.get('matricula') or '—'} / Pessoal: {r.get('matricula_pessoal') or '—'}"
+        matricula = (f"Frota: {r['matricula']} / Pessoal: {r.get('matricula_pessoal') or '—'}" if r.get("matricula")
+                     else f"Pessoal: {r.get('matricula_pessoal') or '—'}")
         if r.get("etiqueta"):
             detalhes.append(f"Etiqueta {r['etiqueta']}")
         if r.get("lugar"):

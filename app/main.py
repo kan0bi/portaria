@@ -113,8 +113,7 @@ def _validar_e_preparar(dados: dict, tipo: str, conn, ignorar_id: Optional[int] 
         "funcionario": [("nome", "Nome completo")],
         "viatura": [("matricula", "Matrícula"), ("nome", "Condutor")],
         "visitante": [("nome", "Nome")],
-        "troca": [("nome", "Nome"), ("telemovel", "Telemóvel"), ("matricula_pessoal", "Matrícula da viatura pessoal"),
-                  ("matricula", "Matrícula da viatura da empresa")],
+        "troca": [("nome", "Nome"), ("telemovel", "Telemóvel"), ("matricula_pessoal", "Matrícula da viatura pessoal")],
         "chave": [("chave", "Chave"), ("nome", "Entregue a")],
         "achado": [("nome", "Objeto encontrado")],
     }[tipo]
@@ -152,7 +151,7 @@ def _validar_e_preparar(dados: dict, tipo: str, conn, ignorar_id: Optional[int] 
         if dados.get("categoria") not in (None, "Sala", "Viatura", "Estúdio", "Outro"):
             raise HTTPException(status_code=422, detail="Local inválido: use Sala, Viatura, Estúdio ou Outro.")
 
-    if tipo in ("viatura", "troca"):
+    if tipo in ("viatura", "troca") and dados.get("matricula"):
         existe = conn.execute(
             f"SELECT id, nome FROM registos WHERE tipo IN ('viatura','troca') AND hora_fim IS NULL "
             f"AND matricula = ? {excluir}", [dados["matricula"]] + extra).fetchone()

@@ -165,7 +165,7 @@ const TIPOS = {
       { n: "matricula_pessoal", l: "Matrícula da viatura pessoal", ajuda: "fica no parque", req: true, dl: "matricula_pessoal", mat: true },
       { n: "etiqueta", l: "N.º da etiqueta" },
       { n: "lugar", l: "Lugar de estacionamento", ajuda: "opcional" },
-      { n: "matricula", l: "Matrícula da viatura da empresa", req: true, t: "frota" },
+      { n: "matricula", l: "Matrícula da viatura da empresa", ajuda: "opcional", t: "frota" },
       { n: "modelo", l: "Marca e modelo da viatura da empresa", dl: "modelo" },
       { n: "km_saida", l: "Km à saída", t: "number" },
       { n: "observacoes", l: "Observações", t: "textarea", largo: true },
@@ -477,7 +477,7 @@ function linhaLivro(r) {
   const t = TIPOS[r.tipo];
   let placas = "";
   if (r.tipo === "viatura") placas = `<div>${mat(r.matricula)}</div>`;
-  if (r.tipo === "troca") placas = `<div>${mat(r.matricula)} frota</div><div>${mat(r.matricula_pessoal)} no parque</div>${r.etiqueta ? `<div><span class="etq">Etiqueta ${esc(r.etiqueta)}</span></div>` : ""}`;
+  if (r.tipo === "troca") placas = `${r.matricula ? `<div>${mat(r.matricula)} frota</div>` : ""}<div>${mat(r.matricula_pessoal)} no parque</div>${r.etiqueta ? `<div><span class="etq">Etiqueta ${esc(r.etiqueta)}</span></div>` : ""}`;
   if (r.tipo === "chave") placas = `<div>${chaveMini(r.chave, r.chave_cor)} ${r.edificio ? `<span class="ed-nome" style="${varsCor(r.chave_cor)}">${esc(r.edificio)}</span>` : "chave"}</div>`;
   return `
     <div class="linha-livro" style="--cor:${t.cor}">
@@ -604,7 +604,7 @@ function abrirFormulario(tipo, registo = null, preenchido = {}) {
       const frota = (estado.frota || []).filter(v => v.ativa || v.matricula === atual);
       const livres = frota.filter(v => !v.fora_com || v.matricula === atual);
       const fora = frota.filter(v => v.fora_com && v.matricula !== atual);
-      selMat.innerHTML = `<option value="">${livres.length ? "Escolha a matrícula" : "Sem viaturas disponíveis na frota"}</option>` +
+      selMat.innerHTML = `<option value="">${tipo === "troca" ? "Sem viatura da empresa" : livres.length ? "Escolha a matrícula" : "Sem viaturas disponíveis na frota"}</option>` +
         livres.map(v => `<option value="${esc(v.matricula)}">${esc(v.matricula)}</option>`).join("") +
         (fora.length ? `<optgroup label="Fora">${fora.map(v => `<option disabled>${esc(v.matricula)} — com ${esc(v.fora_com)}</option>`).join("")}</optgroup>` : "") +
         `<option value="__outra">Outra matrícula (viatura nova)…</option>`;
@@ -821,15 +821,15 @@ async function fecharRegisto(id) {
     return;
   }
   const lembrete = r.tipo === "troca"
-    ? `<div class="aviso" style="margin-bottom:1rem">${esc(r.nome)} devolve ${mat(r.matricula)} e leva a viatura pessoal ${mat(r.matricula_pessoal)}${r.lugar ? `, lugar ${esc(r.lugar)}` : ""}${r.etiqueta ? `. Recolha a etiqueta n.º <b>${esc(r.etiqueta)}</b>` : ""}.</div>`
+    ? `<div class="aviso" style="margin-bottom:1rem">${esc(r.nome)}${r.matricula ? ` devolve ${mat(r.matricula)} e` : ""} leva a viatura pessoal ${mat(r.matricula_pessoal)}${r.lugar ? `, lugar ${esc(r.lugar)}` : ""}${r.etiqueta ? `. Recolha a etiqueta n.º <b>${esc(r.etiqueta)}</b>` : ""}.</div>`
     : `<p style="margin-top:0">${mat(r.matricula)} ${esc(r.modelo || "")}, condutor ${esc(r.nome)}</p>`;
   abrirModal(esc(t.acaoFechar), `
     <form id="formFecho" autocomplete="off">
       ${lembrete}
       <div class="grelha-form">
         ${r.tipo === "troca" ? `<label class="campo largo">Telemóvel <span class="req">*</span>${r.telemovel ? "" : " <small>(em falta: obrigatório para fechar)</small>"}<input type="tel" inputmode="tel" name="telemovel" required pattern="[+0-9 ]{9,20}" title="Pelo menos 9 algarismos" value="${esc(r.telemovel || "")}" placeholder="ex.: 912 345 678" ${r.telemovel ? "" : "data-foco"}></label>` : ""}
-        <label class="campo">Km à saída<input type="text" value="${r.km_saida ?? "—"}" disabled></label>
-        <label class="campo">Km à entrada <small>(opcional)</small><input type="number" name="km_entrada" min="${r.km_saida ?? 0}" inputmode="numeric" data-foco></label>
+        ${r.tipo === "troca" && !r.matricula ? "" : `<label class="campo">Km à saída<input type="text" value="${r.km_saida ?? "—"}" disabled></label>
+        <label class="campo">Km à entrada <small>(opcional)</small><input type="number" name="km_entrada" min="${r.km_saida ?? 0}" inputmode="numeric" data-foco></label>`}
         <label class="campo largo">Observações <small>(opcional)</small><input type="text" name="observacoes" placeholder="ex.: sem danos, depósito a meio"></label>
       </div>
       <div class="linha-acoes">
@@ -840,11 +840,11 @@ async function fecharRegisto(id) {
   $("#formFecho [data-cancelar]").onclick = fecharModal;
   $("#formFecho").onsubmit = async ev => {
     ev.preventDefault();
-    const km = ev.target.km_entrada.value.trim();
+    const km = ev.target.km_entrada ? ev.target.km_entrada.value.trim() : "";
     try {
       await api("POST", `/api/registos/${id}/fechar`, { km_entrada: km === "" ? null : parseInt(km, 10), observacoes: ev.target.observacoes.value.trim() || null,
         ...(ev.target.telemovel ? { telemovel: ev.target.telemovel.value.trim() } : {}) });
-      toast(`${t.fim} registado: ${r.matricula} (${duracao(r.hora_inicio)}).`, "ok");
+      toast(`${t.fim} registado: ${r.matricula || r.matricula_pessoal || r.nome} (${duracao(r.hora_inicio)}).`, "ok");
       fecharModal();
       atualizarTudo();
     } catch (e) { toast(e.message, "erro"); }
@@ -1010,7 +1010,7 @@ function linhaHistorico(r) {
   const t = TIPOS[r.tipo];
   let m = "";
   if (r.tipo === "viatura") m = mat(r.matricula);
-  if (r.tipo === "troca") m = `<div>${mat(r.matricula)}</div><div style="margin-top:.25rem">${mat(r.matricula_pessoal)}</div>${r.etiqueta ? `<span class="etq">Etiq. ${esc(r.etiqueta)}</span>` : ""}`;
+  if (r.tipo === "troca") m = `${r.matricula ? `<div>${mat(r.matricula)}</div>` : ""}<div style="margin-top:.25rem">${mat(r.matricula_pessoal)}</div>${r.etiqueta ? `<span class="etq">Etiq. ${esc(r.etiqueta)}</span>` : ""}`;
   if (r.tipo === "chave") m = `${chaveMini(r.chave, r.chave_cor)}${r.edificio ? `<div class="ed-nome" style="margin-top:.25rem;${varsCor(r.chave_cor)}">${esc(r.edificio)}</div>` : ""}`;
   const sala = r.tipo === "viatura" ? r.destino : r.departamento;
   const vig = r.fechado_por_nome && r.fechado_por_nome !== r.registado_por ? `${esc(r.registado_por || "—")}<br><span class="mini">baixa: ${esc(r.fechado_por_nome)}</span>` : esc(r.registado_por || "—");
