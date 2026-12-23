@@ -192,6 +192,15 @@ CREATE TABLE IF NOT EXISTS envios_log (
 """
 
 INDICES = """
+CREATE TABLE IF NOT EXISTS correcoes_hora (     -- cada correção da hora de início feita pelo lápis
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    registo_id    INTEGER NOT NULL,
+    hora_anterior TEXT NOT NULL,
+    hora_nova     TEXT NOT NULL,
+    utilizador_id INTEGER,
+    em            TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_correcoes_registo ON correcoes_hora(registo_id);
 CREATE INDEX IF NOT EXISTS idx_registos_tipo   ON registos(tipo);
 CREATE INDEX IF NOT EXISTS idx_registos_fim    ON registos(hora_fim);
 CREATE INDEX IF NOT EXISTS idx_registos_inicio ON registos(hora_inicio);
@@ -425,6 +434,11 @@ def inicializar() -> None:
         conn.executescript(INDICES)
         _criar_admin_inicial(conn)
         _criar_admins_v165(conn)
+        # correções feitas antes de existir o histórico de correções (v1.6.2 a v1.6.5): fica uma entrada
+        conn.execute("INSERT INTO correcoes_hora (registo_id, hora_anterior, hora_nova, utilizador_id, em) "
+                     "SELECT id, hora_original, hora_inicio, hora_corrigida_por, COALESCE(hora_corrigida_em, atualizado_em) "
+                     "FROM registos WHERE hora_original IS NOT NULL "
+                     "AND id NOT IN (SELECT registo_id FROM correcoes_hora)")
         _criar_edificios_iniciais(conn)
         _atualizar_edificios_v16(conn)
         # a administração deixou de fazer turnos: fecha os que tenham ficado abertos

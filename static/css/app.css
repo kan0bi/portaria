@@ -536,3 +536,7 @@ table.dados .tipo-tag::before { content: ""; display: inline-block; width: 8px; 
 .linha-livro .quando.hora-alterada .num { color: var(--alterada); }
 .marca-alterada { display: block; margin-top: .2rem; font-size: .74rem; font-weight: 600; line-height: 1.25; color: #fff; background: var(--alterada); border-radius: 4px; padding: .1rem .35rem; width: fit-content; white-space: nowrap; }
 td.hora-alterada .marca-alterada { white-space: normal; }
+.lista-correcoes { margin: .25rem 0 0; padding-left: 1.1rem; font-size: .76rem; line-height: 1.35; color: var(--alterada); white-space: normal; font-weight: 500; }
+.lista-correcoes li { margin: 0; }
+.caixa-correcoes { border-left: 4px solid var(--alterada); background: #fbeceb; padding: .5rem .8rem; border-radius: 0 var(--r-peq) var(--r-peq) 0; color: var(--alterada); font-size: .9rem; }
+.caixa-correcoes .lista-correcoes { font-size: .85rem; }

@@ -518,6 +518,8 @@ def corrigir_hora(registo_id: int, c: CorrecaoHora, u: dict = Depends(exigir_tur
         if r["hora_fim"]:
             raise HTTPException(status_code=409, detail="Este registo já está fechado. Peça a correção à administração.")
         nova_txt = nova.strftime(db.FORMATO_DATA_HORA)
+        conn.execute("INSERT INTO correcoes_hora (registo_id, hora_anterior, hora_nova, utilizador_id, em) "
+                     "VALUES (?, ?, ?, ?, ?)", (registo_id, r["hora_inicio"], nova_txt, u["id"], db.agora()))
         conn.execute(
             "UPDATE registos SET hora_original = COALESCE(hora_original, hora_inicio), hora_inicio = ?, "
             "hora_corrigida_por = ?, hora_corrigida_em = ?, atualizado_em = ? WHERE id = ?",
@@ -573,6 +575,7 @@ def apagar(registo_id: int):
     with db.ligacao() as conn:
         _obter(conn, registo_id)
         conn.execute("DELETE FROM registos WHERE id = ?", (registo_id,))
+        conn.execute("DELETE FROM correcoes_hora WHERE registo_id = ?", (registo_id,))
     return {"ok": True}
 
 

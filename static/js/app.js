@@ -485,7 +485,7 @@ function linhaLivro(r) {
   return `
     <div class="linha-livro" style="--cor:${t.cor}">
       <div class="faixa"></div>
-      <div class="quando${ehAdmin() && r.hora_original ? " hora-alterada" : ""}"${ehAdmin() && r.hora_original ? ` title="Hora alterada${r.hora_corrigida_por_nome ? ` por ${esc(r.hora_corrigida_por_nome)}` : ""}. Registada originalmente às ${esc(fmtDH(r.hora_original))}."` : ""}><span class="num">${esc(fmtHora(r.hora_inicio))}${r.tipo === "viatura" ? "" : `<button class="lapis-hora" data-hora="${r.id}" title="Corrigir a hora de ${esc(t.inicio.toLowerCase())}" aria-label="Corrigir a hora de ${esc(t.inicio.toLowerCase())}">${ICONES.editar}</button>`}</span><small>há ${duracao(r.hora_inicio)}${r.hora_original && !ehAdmin() ? " · corrigida" : ""}</small>${ehAdmin() && r.hora_original ? `<span class="marca-alterada">Alterada<br>era ${esc(fmtHora(r.hora_original))}</span>` : ""}</div>
+      <div class="quando${ehAdmin() && r.hora_original ? " hora-alterada" : ""}"${ehAdmin() && r.hora_original ? ` title="${esc(`Hora alterada ${correcoesDe(r).length} vez(es):\n` + correcoesDe(r).map(textoCorrecao).join("\n"))}"` : ""}><span class="num">${esc(fmtHora(r.hora_inicio))}${r.tipo === "viatura" ? "" : `<button class="lapis-hora" data-hora="${r.id}" title="Corrigir a hora de ${esc(t.inicio.toLowerCase())}" aria-label="Corrigir a hora de ${esc(t.inicio.toLowerCase())}">${ICONES.editar}</button>`}</span><small>há ${duracao(r.hora_inicio)}${r.hora_original && !ehAdmin() ? " · corrigida" : ""}</small>${ehAdmin() ? marcaAlterada(r) : ""}</div>
       <div class="quem"><b>${esc(r.nome)}</b><span class="tipo">${esc(t.curto)}</span><div class="det">${detalheTexto(r) || "&nbsp;"}</div></div>
       <div class="placas">${placas}</div>
       <div class="botoes">
@@ -577,7 +577,8 @@ function abrirFormulario(tipo, registo = null, preenchido = {}) {
       <label class="campo">${esc(t.inicio)}<input type="datetime-local" name="hora_inicio" value="${paraLocal(registo.hora_inicio)}" required></label>
       <label class="campo">${esc(t.fim)}<input type="datetime-local" name="hora_fim" value="${paraLocal(registo.hora_fim)}"></label>
       ${registo.hora_fim ? `<label class="check largo"><input type="checkbox" name="reabrir"> Reabrir o registo (volta a ficar em curso)</label>` : ""}
-      <p class="mini largo" style="margin:0">Registado por ${esc(registo.registado_por || "—")}${registo.fechado_por_nome ? `, baixa dada por ${esc(registo.fechado_por_nome)}` : ""}.</p>`);
+      <p class="mini largo" style="margin:0">Registado por ${esc(registo.registado_por || "—")}${registo.fechado_por_nome ? `, baixa dada por ${esc(registo.fechado_por_nome)}` : ""}.</p>
+      ${registo.hora_original ? `<div class="largo caixa-correcoes"><b>Hora alterada ${correcoesDe(registo).length} vez(es)</b><ol class="lista-correcoes">${correcoesDe(registo).map((c, i) => `<li>${esc(textoCorrecao(c, i).replace(/^\d+\.ª: /, ""))}</li>`).join("")}</ol></div>` : ""}`);
   }
   abrirModal(edicao ? `Editar registo n.º ${registo.id}` : esc(t.acaoAbrir === "Registar entrada" ? `${t.titulo}: registar entrada` : preenchido.chave ? `Entregar a chave ${preenchido.chave}${edificioDe(preenchido.edificio_id) ? ` do ${edificioDe(preenchido.edificio_id).nome}` : ""}` : t.acaoAbrir), `
     <form id="formRegisto" autocomplete="off" novalidate>
@@ -722,6 +723,21 @@ function abrirFormulario(tipo, registo = null, preenchido = {}) {
 
 /* ================================================================ baixa */
 async function obterRegisto(id) { return estado.ativos.find(r => r.id === id) || api("GET", `/api/registos/${id}`); }
+
+/* Histórico das correções de hora de um registo (para a administração) */
+function correcoesDe(r) {
+  if (!r.hora_original) return [];
+  try { const l = JSON.parse(r.correcoes_json || "[]"); if (l.length) return l; } catch (e) { /* formato antigo */ }
+  return [{ de: r.hora_original, para: r.hora_inicio, por: r.hora_corrigida_por_nome, em: r.hora_corrigida_em }];
+}
+const textoCorrecao = (c, i) => `${i + 1}.ª: ${fmtHora(c.de)} → ${fmtHora(c.para)}${c.por ? ` por ${c.por}` : ""}${c.em ? ` às ${fmtHora(c.em)}` : ""}`;
+function marcaAlterada(r, { detalhe = false } = {}) {
+  const l = correcoesDe(r);
+  if (!l.length) return "";
+  const vezes = l.length > 1 ? ` ${l.length}×` : "";
+  if (!detalhe) return `<span class="marca-alterada">Alterada${vezes}<br>era ${esc(fmtHora(l[0].de))}</span>`;
+  return `<span class="marca-alterada">Alterada${vezes}</span><ol class="lista-correcoes">${l.map((c, i) => `<li>${esc(textoCorrecao(c, i).replace(/^\d+\.ª: /, ""))}</li>`).join("")}</ol>`;
+}
 
 /* Corrigir a hora de início de um registo em curso (o vigilante anotou em papel e regista mais tarde) */
 async function corrigirHora(id) {
@@ -1005,7 +1021,7 @@ function linhaHistorico(r) {
     <td>${esc(sala || "")}</td>
     <td>${m}</td>
     <td class="det">${detalheTexto(r, { semSala: true })}</td>
-    <td class="num${ehAdmin() && r.hora_original ? " hora-alterada" : ""}" style="white-space:nowrap">${fmtDH(r.hora_inicio)}${ehAdmin() && r.hora_original ? `<span class="marca-alterada">Alterada · era ${esc(fmtHora(r.hora_original))}${r.hora_corrigida_por_nome ? `<br>por ${esc(r.hora_corrigida_por_nome)}` : ""}</span>` : ""}</td>
+    <td class="num${ehAdmin() && r.hora_original ? " hora-alterada" : ""}" style="white-space:nowrap">${fmtDH(r.hora_inicio)}${ehAdmin() ? marcaAlterada(r, { detalhe: true }) : ""}</td>
     <td class="num" style="white-space:nowrap">${fmtDH(r.hora_fim)}</td>
     <td class="num" style="white-space:nowrap">${duracao(r.hora_inicio, r.hora_fim)}</td>
     <td>${vig}</td>

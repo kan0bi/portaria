@@ -11,7 +11,12 @@ SELECT_REGISTO = (
     "(SELECT u.nome FROM utilizadores u WHERE u.id = registos.fechado_por) AS fechado_por_nome, "
     "(SELECT e.cor FROM chaves c JOIN edificios e ON e.id = c.edificio_id WHERE c.id = registos.chave_id) AS chave_cor, "
     "(SELECT c.edificio_id FROM chaves c WHERE c.id = registos.chave_id) AS edificio_id, "
-    "(SELECT u.nome FROM utilizadores u WHERE u.id = registos.hora_corrigida_por) AS hora_corrigida_por_nome"
+    "(SELECT u.nome FROM utilizadores u WHERE u.id = registos.hora_corrigida_por) AS hora_corrigida_por_nome, "
+    "(SELECT COUNT(*) FROM correcoes_hora ch WHERE ch.registo_id = registos.id) AS n_correcoes, "
+    "(SELECT json_group_array(json_object('de', de, 'para', para, 'por', por, 'em', em)) FROM ("
+    "  SELECT ch.hora_anterior AS de, ch.hora_nova AS para, u.nome AS por, ch.em AS em FROM correcoes_hora ch "
+    "  LEFT JOIN utilizadores u ON u.id = ch.utilizador_id WHERE ch.registo_id = registos.id ORDER BY ch.id)"
+    ") AS correcoes_json"
 )
 
 COLUNAS_PESQUISA_GLOBAL = (
