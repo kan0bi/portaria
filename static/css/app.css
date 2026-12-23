@@ -162,7 +162,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .regua-legenda i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: .35rem; vertical-align: -1px; }
 
 /* ============================================================ ações de registo */
-.acoes-registo { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .8rem; margin-bottom: 1.6rem; }
+.acoes-registo { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)) auto; gap: .8rem; margin-bottom: 1.6rem; }
 .acao {
   display: grid; grid-template-columns: auto 1fr; grid-template-areas: "ico cont" "txt txt"; align-items: center; gap: .7rem .9rem;
   background: var(--superficie); border: 1px solid var(--linha); border-top: 5px solid var(--cor);
@@ -511,3 +511,15 @@ table.dados .tipo-tag::before { content: ""; display: inline-block; width: 8px; 
 
 /* quadro de chaves: o que fica em cada edifício, ao lado do nome */
 .grupo-edificio header .ed-descricao { font-weight: 500; color: var(--tinta-2, #3b5057); padding: .1rem .55rem; border-left: 3px solid var(--ed, currentColor); }
+
+/* mapa das instalações: botão compacto no fim dos botões de registo */
+.acao.acao-mapa { --cor: var(--guarita); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: .35rem; padding: .6rem .9rem; min-width: 84px; }
+.acao.acao-mapa b { font-size: .95rem; }
+/* janela do mapa: grande o suficiente para ver os edifícios, sem ocupar o ecrã todo */
+.modal-caixa.modal-mapa { width: min(1000px, 78vw); }
+.mapa-instalacoes { margin: 0; }
+.mapa-instalacoes img { display: block; width: 100%; max-height: 62vh; object-fit: contain; border-radius: var(--r-peq); background: var(--papel); }
+.legenda-mapa { list-style: none; margin: .9rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: .45rem 1.2rem; font-size: .92rem; }
+.legenda-mapa li { display: grid; grid-template-columns: 14px 1fr; column-gap: .5rem; align-items: baseline; align-content: start; line-height: 1.35; }
+.legenda-mapa .amostra { width: 14px; height: 14px; border-radius: 3px; flex: none; transform: translateY(1px); }
+.legenda-mapa span:not(.amostra) { grid-column: 2; color: var(--tinta-2); font-size: .86rem; }

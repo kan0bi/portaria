@@ -112,6 +112,7 @@ const ICONES = {
   editar: SVG('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/>'),
   certo: SVG('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),
   chave: SVG('<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M14 9l2 2"/>'),
+  mapa: SVG('<path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/>'),
   achado: SVG('<circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l5.5 5.5"/><path d="M8.5 8.8a2.2 2.2 0 1 1 3 2c-.6.3-1 .8-1 1.4"/><path d="M10.5 14.3v.01"/>'),
 };
 
@@ -433,7 +434,24 @@ function renderAcoes(contagem) {
       <span class="ico">${ICONES[k]}</span>
       <span><b>${TITULO_ACAO[k]}</b><span>${SUBTITULO[k]}${t.tecla ? `<kbd>${t.tecla}</kbd>` : ""}</span></span>
       <span class="contagem"><span class="num">${contagem[k] || 0}</span><small>${t.contagem}</small></span>
-    </button>`).join("");
+    </button>`).join("") + `
+    <button class="acao acao-mapa" id="btnMapa" title="Ver o mapa das instalações">
+      <span class="ico">${ICONES.mapa}</span><b>Mapa</b>
+    </button>`;
+}
+
+/* ========================================================= mapa das instalações */
+async function abrirMapa() {
+  let eds = [];
+  try { eds = await api("GET", "/api/edificios"); } catch (e) { /* a legenda é opcional */ }
+  const legenda = eds.filter(e => e.nome !== "Chaves Várias").map(e => `
+    <li><span class="amostra" style="background:${e.cor}"></span><b>${esc(e.nome)}</b>${e.descricao ? `<span>${esc(e.descricao)}</span>` : ""}</li>`).join("");
+  abrirModal("Mapa das instalações", `
+    <figure class="mapa-instalacoes">
+      <img src="/static/img/mapa-instalacoes.jpg?v=1" alt="Vista aérea das instalações do Grupo Nova Imagem, com cada edifício pintado na sua cor">
+    </figure>
+    ${legenda ? `<ul class="legenda-mapa">${legenda}</ul>` : ""}`, { cor: "var(--guarita)" });
+  $("#modalCaixa").classList.add("modal-mapa");
 }
 
 function textoPesquisavel(r) {
@@ -506,6 +524,7 @@ function abrirModal(titulo, html, { estreita = false, cor = "" } = {}) {
   if (foco) setTimeout(() => foco.focus(), 30);
 }
 function fecharModal() {
+  $("#modalCaixa").classList.remove("modal-mapa");
   $("#modal").classList.add("hidden");
   $("#modal").removeAttribute("data-aberto");
   $("#modalCorpo").innerHTML = "";
@@ -1686,6 +1705,7 @@ function ligarEventos() {
 
   // Ações delegadas
   document.addEventListener("click", async ev => {
+    if (ev.target.closest("#btnMapa")) { abrirMapa(); return; }
     const el = ev.target.closest("[data-novo],[data-fechar],[data-editar],[data-talao],[data-pag],[data-viatura-editar],[data-viatura-apagar],[data-editar-utilizador],[data-terminar-turno],[data-ver-turno],[data-editar-modelo],[data-enviar-modelo],[data-chave],[data-chave-editar],[data-chave-apagar],[data-edificio-editar],[data-edificio-apagar],[data-testar-imp],[data-editar-imp],[data-apagar-imp],[data-usar-imp],#segEdificios [data-edificio],[data-email],[data-arquivar],[data-apagar-email]");
     if (!el) return;
     const d = el.dataset;
