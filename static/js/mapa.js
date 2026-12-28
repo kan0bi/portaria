@@ -140,9 +140,16 @@ function place(){const W=stage.clientWidth,H=stage.clientHeight,done=[];
  [...st.list].sort((a,b)=>(b.id===st.open)-(a.id===st.open)||(b.main===true)-(a.main===true)).forEach((b,n)=>{const e=els.get(b.id);if(!e)return;const zone=ZONES[b.zone];
   const v=V().set(+b.x||0,zone&&b.inside?(st.roof?(+b.h||zone.h)+.8:.2):.2,+b.z||0).project(S.cam),x=(v.x+1)*W/2,y=(1-v.y)*H/2;
   if(x<-20||x>W+20||y<-20||y>H+20){e.style.visibility='hidden';return}e.style.visibility='';
-  const open=b.id===st.open,stem=open||b.main?34:22;let w=e.w,h=e.h,bx=Math.max(6,Math.min(W-w-6,x-w/2)),below=y-stem-h<4,by=below?y+stem:y-stem-h;
+  const open=b.id===st.open;let stem=open||b.main?34:22,w=e.w,h=e.h,bx=Math.max(6,Math.min(W-w-6,x-w/2)),below=y-stem-h<4,by=below?y+stem:y-stem-h;
   const hit=()=>done.some(r=>bx<r[0]+r[2]+4&&bx+w+4>r[0]&&by<r[1]+r[3]+4&&by+h+4>r[1]);
-  const dot=!open&&hit();if(dot){w=h=32;bx=x-16;below=false;by=y-stem-32}
+  // se chocar com outro balão, procura um sítio livre (linha mais comprida, acima ou abaixo, um pouco ao lado):
+  // o nome fica sempre visível, rode-se o mapa como se rodar
+  let dot=false;
+  if(!open&&hit()){const base=[bx,by,below,stem];let ok=false;
+   for(const st2 of[22,46,70,94,118,142])for(const desce of[false,true])for(const dx of[0,-.42,.42]){if(ok)break;
+    const nbx=Math.max(6,Math.min(W-w-6,x-w/2+dx*w)),nby=desce?y+st2:y-st2-h;if(nby<4||nby+h>H-4)continue;
+    bx=nbx;by=nby;below=desce;stem=st2;if(!hit())ok=true}
+   if(!ok)[bx,by,below,stem]=base}
   e.classList.toggle('dot',dot);done.push([bx,by,w,h]);
   e.style.zIndex=open?5000:dot?10:1000-n;e.style.transform=`translate(${x}px,${y}px)`;
   const box=e.querySelector('.box'),i=e.querySelector('i');box.style.left=bx-x+'px';box.style.top=by-y+'px';i.style.height=stem+'px';i.style.top=below?0:-stem+'px';i.style.transform=below?'scaleY(-1)':''})}
