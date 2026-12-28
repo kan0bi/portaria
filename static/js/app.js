@@ -446,11 +446,36 @@ async function abrirMapa() {
   try { eds = await api("GET", "/api/edificios"); } catch (e) { /* a legenda é opcional */ }
   const legenda = eds.filter(e => e.nome !== "Chaves Várias").map(e => `
     <li><span class="amostra" style="background:${e.cor}"></span><b>${esc(e.nome)}</b>${e.descricao ? `<span>${esc(e.descricao)}</span>` : ""}</li>`).join("");
-  abrirModal("Mapa das instalações", `
+  // se estava minimizado, volta a abrir tal como estava (mesma vista)
+  if (!$("#jmCorpo").innerHTML) $("#jmCorpo").innerHTML = `
     <iframe class="mapa-3d" src="/mapa" title="Mapa 3D das instalações, com os edifícios e os balões de informação"></iframe>
-    ${legenda ? `<ul class="legenda-mapa">${legenda}</ul>` : ""}`, { cor: "var(--guarita)" });
-  $("#modalCaixa").classList.add("modal-mapa");
+    ${legenda ? `<ul class="legenda-mapa">${legenda}</ul>` : ""}`;
+  $("#mapaMinimizado").classList.add("hidden");
+  $("#janelaMapa").classList.remove("hidden");
 }
+function minimizarMapa() {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  $("#janelaMapa").classList.add("hidden");
+  $("#mapaMinimizado").classList.remove("hidden");
+}
+function fecharMapa() {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  $("#janelaMapa").classList.add("hidden");
+  $("#mapaMinimizado").classList.add("hidden");
+  $("#jmCaixa").classList.remove("cheio");
+  $("#jmCorpo").innerHTML = "";
+}
+function alternarEcraInteiro() {
+  const caixa = $("#jmCaixa");
+  if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
+  if (caixa.requestFullscreen) caixa.requestFullscreen().catch(() => caixa.classList.toggle("cheio"));
+  else caixa.classList.toggle("cheio");
+}
+document.addEventListener("fullscreenchange", () => {
+  const cheio = document.fullscreenElement === $("#jmCaixa");
+  $("#jmCaixa").classList.toggle("cheio", cheio);
+  $("#jmCheio").title = $("#jmCheio").ariaLabel = cheio ? "Sair do ecrã inteiro" : "Ecrã inteiro";
+});
 
 function textoPesquisavel(r) {
   return [r.nome, r.departamento, r.empresa, r.pessoa_visitar, r.matricula, r.matricula_pessoal,
@@ -1845,10 +1870,17 @@ function ligarEventos() {
 
   // Modal e teclado
   $("#modalFechar").onclick = fecharModal;
+  $("#jmMinimizar").onclick = minimizarMapa;
+  $("#jmCheio").onclick = alternarEcraInteiro;
+  $("#jmFechar").onclick = fecharMapa;
+  $("#mmAbrir").onclick = abrirMapa;
+  $("#mmFechar").onclick = fecharMapa;
+  $("#janelaMapa").addEventListener("mousedown", ev => { if (ev.target.id === "janelaMapa") minimizarMapa(); });
   $("#modal").addEventListener("mousedown", ev => { if (ev.target.id === "modal") fecharModal(); });
   document.addEventListener("keydown", ev => {
     const modalAberto = !$("#modal").classList.contains("hidden");
     if (ev.key === "Escape" && modalAberto) fecharModal();
+    else if (ev.key === "Escape" && !$("#janelaMapa").classList.contains("hidden") && !document.fullscreenElement) minimizarMapa();
     const atalhos = { F1: "funcionario", F2: "viatura", F3: "troca", F4: "achado" };
     if (atalhos[ev.key] && !modalAberto && !$("#app").classList.contains("hidden")) { ev.preventDefault(); abrirFormulario(atalhos[ev.key]); }
   });

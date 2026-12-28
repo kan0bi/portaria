@@ -542,3 +542,28 @@ td.hora-alterada .marca-alterada { white-space: normal; }
 .lista-correcoes li { margin: 0; }
 .caixa-correcoes { border-left: 4px solid var(--alterada); background: #fbeceb; padding: .5rem .8rem; border-radius: 0 var(--r-peq) var(--r-peq) 0; color: var(--alterada); font-size: .9rem; }
 .caixa-correcoes .lista-correcoes { font-size: .85rem; }
+
+/* ===== janela do mapa das instalações: normal, ecrã inteiro ou minimizada ===== */
+.janela-mapa { position: fixed; inset: 0; z-index: 45; background: rgba(22, 56, 64, .55); display: flex; align-items: flex-start; justify-content: center; padding: 2vh 1rem; overflow-y: auto; }
+.jm-caixa { background: var(--superficie); border-radius: var(--r-med); width: min(1200px, 94vw); box-shadow: 0 24px 60px rgba(22, 56, 64, .35); border-top: 6px solid var(--guarita); display: flex; flex-direction: column; animation: abrir .16s ease-out; }
+.jm-caixa header { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: .9rem 1rem .6rem 1.4rem; }
+.jm-caixa h2 { margin: 0; font-family: var(--f-sinal); font-size: 1.5rem; }
+.jm-botoes { display: flex; gap: .25rem; }
+.jm-btn { background: none; border: 0; cursor: pointer; color: var(--tinta-2); width: 40px; height: 40px; border-radius: var(--r-peq); display: grid; place-items: center; }
+.jm-btn:hover, .jm-btn:focus-visible { background: var(--papel); color: var(--guarita); }
+.jm-btn svg { width: 22px; height: 22px; }
+#jmCheio svg + svg { display: none; }
+.jm-caixa.cheio #jmCheio svg { display: none; }
+.jm-caixa.cheio #jmCheio svg + svg { display: block; }
+.jm-corpo { padding: 0 1.4rem 1.2rem; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+/* ecrã inteiro (com ou sem o modo de ecrã inteiro do browser) */
+.jm-caixa.cheio { position: fixed; inset: 0; width: 100vw; height: 100vh; border-radius: 0; z-index: 46; }
+.jm-caixa.cheio .mapa-3d { flex: 1; height: auto; min-height: 0; }
+.jm-caixa:fullscreen { width: 100vw; height: 100vh; border-radius: 0; }
+/* minimizado: pequena barra no canto, o mapa continua aberto por trás */
+.mapa-minimizado { position: fixed; right: 1.2rem; bottom: 1.2rem; z-index: 44; display: flex; align-items: stretch; background: var(--guarita); color: #fff; border-radius: 999px; box-shadow: 0 10px 30px rgba(22, 56, 64, .35); overflow: hidden; animation: abrir .16s ease-out; }
+.mapa-minimizado button { background: none; border: 0; color: inherit; cursor: pointer; font: 600 .95rem var(--f-texto, inherit); display: flex; align-items: center; gap: .5rem; }
+.mapa-minimizado .mm-abrir { padding: .7rem 1rem .7rem 1.1rem; }
+.mapa-minimizado .mm-fechar { padding: 0 .9rem; border-left: 1px solid rgba(255,255,255,.25); }
+.mapa-minimizado button:hover, .mapa-minimizado button:focus-visible { background: rgba(255,255,255,.12); }
+.mapa-minimizado svg { width: 20px; height: 20px; }
