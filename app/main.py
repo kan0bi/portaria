@@ -16,7 +16,7 @@ from .auth import exigir_admin, exigir_turno, utilizador_atual, utilizador_ativo
 from .consultas import SELECT_REGISTO, descrever_filtros, linha_resumo, procurar
 from .email_service import ErroEmail, enviar, separar_destinatarios
 from .relatorios import gerar_csv, gerar_html_email, gerar_pdf
-from .schemas import (TIPOS_LABEL, BalaoMapaIn, ChaveIn, CorrecaoHora, Definicoes, EdificioIn, ImapIn, ImpressoraIn, PedidoImpressao, SequenciaChaves, Fecho, Filtros, Login, ModeloEnvioIn, MudarPassword,
+from .schemas import (FuncionarioIn, TIPOS_LABEL, BalaoMapaIn, ChaveIn, CorrecaoHora, Definicoes, EdificioIn, ImapIn, ImpressoraIn, PedidoImpressao, SequenciaChaves, Fecho, Filtros, Login, ModeloEnvioIn, MudarPassword,
                       NotasTurno, PedidoEmail, RegistoCriar, RegistoEditar, UtilizadorIn, ViaturaIn)
 
 STATIC_DIR = config.BASE_DIR / "static"
@@ -627,6 +627,8 @@ def sugestoes():
             resultado[campo] = [r[0] for r in conn.execute(
                 f"SELECT {campo}, COUNT(*) c FROM registos WHERE {campo} IS NOT NULL AND {campo} <> '' "
                 f"GROUP BY {campo} ORDER BY c DESC LIMIT 400").fetchall()]
+        resultado["funcionarios"] = [r[0] for r in conn.execute(
+            "SELECT nome FROM funcionarios WHERE ativo = 1 ORDER BY nome COLLATE NOCASE").fetchall()]
         resultado["matricula"] = [r[0] for r in conn.execute(
             "SELECT matricula FROM viaturas WHERE ativa = 1 ORDER BY matricula").fetchall()]
         resultado["chave"] = [r[0] for r in conn.execute(
@@ -672,6 +674,50 @@ def guardar_viatura(v: ViaturaIn):
 def apagar_viatura(matricula: str):
     with db.ligacao() as conn:
         conn.execute("DELETE FROM viaturas WHERE matricula = ?", (db.normalizar_matricula(matricula),))
+    return {"ok": True}
+
+
+# --------------------------------------------------------------- funcionários
+
+@app.get("/api/funcionarios", dependencies=[Depends(utilizador_ativo)])
+def listar_funcionarios():
+    with db.ligacao() as conn:
+        linhas = conn.execute(
+            "SELECT f.*, (SELECT r.hora_inicio FROM registos r WHERE r.tipo = 'funcionario' AND r.hora_fim IS NULL "
+            " AND LOWER(r.nome) = LOWER(f.nome) LIMIT 1) AS no_interior_desde "
+            "FROM funcionarios f ORDER BY f.ativo DESC, f.nome COLLATE NOCASE").fetchall()
+    return [dict(r) for r in linhas]
+
+
+@app.put("/api/funcionarios", dependencies=[Depends(exigir_admin)])
+def guardar_funcionario(f: FuncionarioIn):
+    chave = db.normalizar_texto(f.nome)
+    with db.ligacao() as conn:
+        if f.numero:
+            outro = conn.execute("SELECT id, nome FROM funcionarios WHERE numero = ? AND id <> ?",
+                                 (f.numero, f.id or 0)).fetchone()
+            if outro:
+                raise HTTPException(status_code=409, detail=f"O n.º {f.numero} já pertence a {outro['nome']}.")
+        if not f.id:
+            igual = conn.execute("SELECT id FROM funcionarios WHERE chave = ? AND IFNULL(numero, '') = IFNULL(?, '')",
+                                 (chave, f.numero)).fetchone()
+            if igual:
+                f.id = igual["id"]
+        valores = (f.numero, f.nome, chave, f.departamento, f.empresa, 1 if f.ativo else 0, f.notas)
+        if f.id:
+            conn.execute("UPDATE funcionarios SET numero=?, nome=?, chave=?, departamento=?, empresa=?, ativo=?, notas=? "
+                         "WHERE id = ?", valores + (f.id,))
+            novo_id = f.id
+        else:
+            novo_id = conn.execute("INSERT INTO funcionarios (numero, nome, chave, departamento, empresa, ativo, notas) "
+                                   "VALUES (?,?,?,?,?,?,?)", valores).lastrowid
+    return {"ok": True, "id": novo_id}
+
+
+@app.delete("/api/funcionarios/{funcionario_id}", dependencies=[Depends(exigir_admin)])
+def apagar_funcionario(funcionario_id: int):
+    with db.ligacao() as conn:
+        conn.execute("DELETE FROM funcionarios WHERE id = ?", (funcionario_id,))
     return {"ok": True}
 
 
@@ -849,7 +895,7 @@ class PedidoImportacao(BaseModel):
 
 @app.post("/api/importar/{tipo}", dependencies=[Depends(exigir_admin)])
 def importar_csv(tipo: str, pedido: PedidoImportacao):
-    if tipo not in ("viaturas", "chaves"):
+    if tipo not in ("viaturas", "chaves", "funcionarios"):
         raise HTTPException(status_code=404, detail="Importação desconhecida.")
     try:
         return importacao.importar(tipo, pedido.conteudo, pedido.atualizar, pedido.simular, pedido.edificio_id)

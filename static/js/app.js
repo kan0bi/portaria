@@ -123,7 +123,7 @@ const TIPOS = {
     inicio: "Entrada", fim: "Saída", acaoAbrir: "Registar entrada", acaoFechar: "Registar saída",
     estadoAtivo: "No interior", contagem: "no interior",
     campos: [
-      { n: "nome", l: "Nome completo", req: true, dl: "nome", largo: true },
+      { n: "nome", l: "Nome completo", req: true, dl: "funcionarios", largo: true },
       { n: "departamento", l: "Departamento ou sala", dl: "departamento", largo: true },
       { n: "observacoes", l: "Observações", t: "textarea", largo: true },
     ],
@@ -354,11 +354,16 @@ async function carregarSugestoes() {
       const dl = $(`#dl-${campo}`);
       if (dl) dl.innerHTML = valores.map(v => `<option value="${esc(v)}">`).join("");
     }
+    const nomes = [...new Set([...(s.funcionarios || []), ...(s.nome || [])])];
+    $("#dl-funcionarios").innerHTML = nomes.map(v => `<option value="${esc(v)}">`).join("");
     const todas = [...new Set([...(s.matricula || []), ...(s.matricula_pessoal || [])])];
     $("#dl-matriculas").innerHTML = todas.map(v => `<option value="${esc(v)}">`).join("");
   } catch (e) { /* opcional */ }
   await carregarFrota();
+  try { estado.funcionarios = await api("GET", "/api/funcionarios"); } catch (e) { estado.funcionarios = estado.funcionarios || []; }
 }
+const semAcentos = t => (t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const funcionarioPorNome = nome => (estado.funcionarios || []).find(f => f.ativo && semAcentos(f.nome) === semAcentos(nome));
 
 async function carregarFrota() {
   try { estado.frota = await api("GET", "/api/viaturas"); } catch (e) { estado.frota = estado.frota || []; return; }
@@ -661,6 +666,18 @@ function abrirFormulario(tipo, registo = null, preenchido = {}) {
     });
     carregarFrota().then(preencherLista);
     if (!edicao && tipo === "viatura") setTimeout(() => selMat.focus(), 60);
+  }
+  // Funcionário da lista: o departamento é preenchido sozinho
+  if (tipo === "funcionario" && form.elements.nome && form.elements.departamento) {
+    const dep = form.elements.departamento;
+    dep.addEventListener("input", () => (dep.dataset.auto = ""));
+    const aoEscreverNome = () => {
+      const f = funcionarioPorNome(form.elements.nome.value);
+      if (f && f.departamento && (dep.value === "" || dep.dataset.auto === "1")) { dep.value = f.departamento; dep.dataset.auto = "1"; }
+      else if (!f && dep.dataset.auto === "1") { dep.value = ""; dep.dataset.auto = ""; }
+    };
+    form.elements.nome.addEventListener("input", aoEscreverNome);
+    form.elements.nome.addEventListener("change", aoEscreverNome);
   }
   const selChave = form.elements.chave;
   if (selChave && selChave.tagName === "SELECT") {
@@ -1163,7 +1180,7 @@ function filtrosExportacao() {
 function mudarSubAdmin(nome) {
   $$("#subAdmin button").forEach(b => b.classList.toggle("ativo", b.dataset.sub === nome));
   $$("#vista-admin .sub-vista").forEach(s => s.classList.toggle("ativa", s.id === `sub-${nome}`));
-  ({ utilizadores: carregarUtilizadores, turnos: carregarTurnos, envios: carregarEnvios, smtp: () => { carregarDefinicoes(); carregarImap(); }, frota: carregarViaturas, chaves: carregarChavesAdmin, impressoras: carregarImpressoras })[nome]();
+  ({ utilizadores: carregarUtilizadores, turnos: carregarTurnos, envios: carregarEnvios, smtp: () => { carregarDefinicoes(); carregarImap(); }, frota: carregarViaturas, funcionarios: carregarFuncionariosAdmin, chaves: carregarChavesAdmin, impressoras: carregarImpressoras })[nome]();
 }
 
 async function carregarUtilizadores() {
@@ -1322,6 +1339,19 @@ async function carregarViaturas() {
       <td class="acoes"><button class="btn peq" data-viatura-editar='${esc(JSON.stringify(v))}'>Editar</button>
         <button class="btn peq perigo" data-viatura-apagar="${esc(v.matricula)}">Remover</button></td></tr>`).join("")
       : `<tr><td colspan="5" class="subtil">Ainda sem viaturas.</td></tr>`;
+  } catch (e) { toast(e.message, "erro"); }
+}
+
+async function carregarFuncionariosAdmin() {
+  try {
+    const lista = await api("GET", "/api/funcionarios");
+    estado.funcionarios = lista;
+    $("#corpoFuncionarios").innerHTML = lista.length ? lista.map(f => `<tr>
+      <td class="num">${esc(f.numero || "")}</td><td><b>${esc(f.nome)}</b></td><td>${esc(f.departamento || "")}</td><td>${esc(f.empresa || "")}</td>
+      <td>${!f.ativo ? '<span class="estado fim">Inativo</span>' : f.no_interior_desde ? `<span class="estado curso">No interior desde ${esc(fmtHora(f.no_interior_desde))}</span>` : '<span class="estado fim">Ativo</span>'}</td>
+      <td class="acoes"><button class="btn peq" data-func-editar='${esc(JSON.stringify(f))}'>Editar</button>
+        <button class="btn peq perigo" data-func-apagar="${f.id}" data-func-nome="${esc(f.nome)}">Remover</button></td></tr>`).join("")
+      : `<tr><td colspan="6" class="subtil">Ainda sem funcionários. Adicione-os um a um ou importe um ficheiro CSV.</td></tr>`;
   } catch (e) { toast(e.message, "erro"); }
 }
 
@@ -1677,6 +1707,7 @@ function preencherFormImpressora(i) {
 const MODELOS_CSV = {
   viaturas: "Matrícula;Marca e modelo;Km;Estado;Notas\nAA-12-BB;Renault Clio;45210;Ativa;\nCC-34-DD;Peugeot Partner;88020;Ativa;Técnicos\n",
   chaves: "Edifício;Código;Sala;Descrição;Estado\nEdifício 6;1;Sala 6.01;;Ativa\nEdifício 6;2;Sala 6.02;;Ativa\nEdifício 7;1;Receção;gancho 14;Ativa\n",
+  funcionarios: "N.º;Nome;Departamento;Empresa;Estado;Notas\n101;João Silva;Contabilidade;Grupo Nova Imagem;Ativo;\n102;Inês Marques;Recursos Humanos;Grupo Nova Imagem;Ativo;\n;Pedro Lopes;Manutenção;Light Film;Ativo;sem n.º\n",
 };
 
 function descarregarTexto(nome, texto) {
@@ -1689,7 +1720,12 @@ function descarregarTexto(nome, texto) {
 async function exportarLista(tipo) {
   const celula = v => { const t = v == null ? "" : String(v); return /[;"\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
   try {
-    const lista = await api("GET", tipo === "viaturas" ? "/api/viaturas" : "/api/chaves");
+    const lista = await api("GET", tipo === "viaturas" ? "/api/viaturas" : tipo === "funcionarios" ? "/api/funcionarios" : "/api/chaves");
+    if (tipo === "funcionarios") {
+      const linhasF = [["N.º", "Nome", "Departamento", "Empresa", "Estado", "Notas"], ...lista.map(f => [f.numero, f.nome, f.departamento, f.empresa, f.ativo ? "Ativo" : "Inativo", f.notas])];
+      descarregarTexto(`funcionarios_${isoData(new Date())}.csv`, linhasF.map(l => l.map(celula).join(";")).join("\r\n") + "\r\n");
+      return;
+    }
     const linhas = tipo === "viaturas"
       ? [["Matrícula", "Marca e modelo", "Km", "Estado", "Notas"], ...lista.map(v => [v.matricula, v.modelo, v.km_atual, v.ativa ? "Ativa" : "Inativa", v.notas])]
       : [["Edifício", "Código", "Sala", "Descrição", "Estado"], ...lista.map(c => [c.edificio, c.codigo, c.sala, c.descricao, c.ativa ? "Ativa" : "Inativa"])];
@@ -1712,20 +1748,22 @@ async function importarCSV(tipo, ficheiro) {
   const edDefeito = edificioDe(edificio_id);
   try { r = await api("POST", `/api/importar/${tipo}`, { conteudo, atualizar, simular: true, edificio_id }); }
   catch (e) { toast(e.message, "erro"); return; }
-  const nome = tipo === "viaturas" ? "viatura(s)" : "chave(s)";
+  const nome = tipo === "viaturas" ? "viatura(s)" : tipo === "funcionarios" ? "funcionário(s)" : "chave(s)";
   const total = r.novas + r.atualizadas;
-  const exemplos = r.exemplos.map(x => tipo === "viaturas"
+  const exemplos = r.exemplos.map(x => tipo === "funcionarios"
+    ? `<tr><td class="num">${esc(x.numero || "")}</td><td><b>${esc(x.nome)}</b></td><td>${esc(x.departamento || "")}</td><td>${esc(x.empresa || "")}</td><td>${x.ativo ? "Ativo" : "Inativo"}</td></tr>`
+    : tipo === "viaturas"
     ? `<tr><td>${mat(x.matricula)}</td><td>${esc(x.modelo || "")}</td><td class="num">${x.km_atual ?? ""}</td><td>${x.ativa ? "Ativa" : "Inativa"}</td></tr>`
     : `<tr><td>${esc(x.edificio || (edDefeito ? edDefeito.nome : "Sem edifício"))}</td><td>${chaveMini(x.codigo)}</td><td>${esc(x.sala || "")}</td><td>${esc(x.descricao || "")}</td><td>${x.ativa ? "Ativa" : "Inativa"}</td></tr>`).join("");
   abrirModal(`Importar ${esc(ficheiro.name)}`, `
     <div class="resumo-turno">
-      <div><span class="num">${r.novas}</span><small>${nome} novas</small></div>
+      <div><span class="num">${r.novas}</span><small>${nome} ${tipo === "funcionarios" ? "novos" : "novas"}</small></div>
       <div><span class="num">${r.atualizadas}</span><small>a atualizar</small></div>
       <div><span class="num" style="${r.erros.length ? "color:var(--perigo)" : ""}">${r.erros.length}</span><small>linhas com erro</small></div>
     </div>
     ${r.edificios_novos && r.edificios_novos.length ? `<p class="aviso">Edifícios novos a criar: <b>${r.edificios_novos.map(esc).join(", ")}</b>. Recebem uma cor automática, que pode mudar depois.</p>` : ""}
     ${r.ignoradas ? `<p class="subtil">${r.ignoradas} já existem e não serão alteradas (a opção "Atualizar" está desligada).</p>` : ""}
-    ${r.com_cabecalho ? "" : `<p class="aviso">O ficheiro não tem cabeçalho. As colunas foram lidas pela ordem: ${tipo === "viaturas" ? "matrícula, modelo, km, estado, notas" : "código, sala, descrição, estado"}.</p>`}
+    ${r.com_cabecalho ? "" : `<p class="aviso">O ficheiro não tem cabeçalho. As colunas foram lidas pela ordem: ${tipo === "viaturas" ? "matrícula, modelo, km, estado, notas" : tipo === "funcionarios" ? "nome, departamento, n.º, empresa, estado, notas" : "código, sala, descrição, estado"}.</p>`}
     ${r.erros.length ? `<details ${r.erros.length < 8 ? "open" : ""} style="margin:.8rem 0"><summary><b>Linhas que não serão importadas</b></summary>
       <ul style="margin:.4rem 0; padding-left:1.2rem">${r.erros.slice(0, 50).map(e => `<li>Linha ${e.linha}: ${esc(e.erro)}</li>`).join("")}${r.erros.length > 50 ? `<li>… e mais ${r.erros.length - 50}</li>` : ""}</ul></details>` : ""}
     ${exemplos ? `<p class="subtil" style="margin-bottom:.3rem">Primeiras linhas:</p><div class="tabela-wrap"><table class="dados"><tbody>${exemplos}</tbody></table></div>` : ""}
@@ -1740,7 +1778,7 @@ async function importarCSV(tipo, ficheiro) {
       const f = await api("POST", `/api/importar/${tipo}`, { conteudo, atualizar, simular: false, edificio_id });
       toast(`Importação concluída: ${f.novas} nova(s), ${f.atualizadas} atualizada(s).`, "ok");
       fecharModal(); carregarSugestoes();
-      tipo === "viaturas" ? carregarViaturas() : carregarChavesAdmin();
+      tipo === "viaturas" ? carregarViaturas() : tipo === "funcionarios" ? carregarFuncionariosAdmin() : carregarChavesAdmin();
     } catch (e) { toast(e.message, "erro"); ev.currentTarget.disabled = false; }
   };
 }
@@ -1797,7 +1835,7 @@ function ligarEventos() {
     if (ev.target.closest("#btnMapa")) { abrirMapa(); return; }
     const lapis = ev.target.closest("[data-hora]");
     if (lapis) { corrigirHora(Number(lapis.dataset.hora)); return; }
-    const el = ev.target.closest("[data-novo],[data-fechar],[data-editar],[data-talao],[data-pag],[data-viatura-editar],[data-viatura-apagar],[data-editar-utilizador],[data-terminar-turno],[data-ver-turno],[data-editar-modelo],[data-enviar-modelo],[data-chave],[data-chave-editar],[data-chave-apagar],[data-edificio-editar],[data-edificio-apagar],[data-testar-imp],[data-editar-imp],[data-apagar-imp],[data-usar-imp],#segEdificios [data-edificio],[data-email],[data-arquivar],[data-apagar-email]");
+    const el = ev.target.closest("[data-novo],[data-fechar],[data-editar],[data-talao],[data-pag],[data-viatura-editar],[data-viatura-apagar],[data-func-editar],[data-func-apagar],[data-editar-utilizador],[data-terminar-turno],[data-ver-turno],[data-editar-modelo],[data-enviar-modelo],[data-chave],[data-chave-editar],[data-chave-apagar],[data-edificio-editar],[data-edificio-apagar],[data-testar-imp],[data-editar-imp],[data-apagar-imp],[data-usar-imp],#segEdificios [data-edificio],[data-email],[data-arquivar],[data-apagar-email]");
     if (!el) return;
     const d = el.dataset;
     if (d.novo) abrirFormulario(d.novo);
@@ -1862,6 +1900,14 @@ function ligarEventos() {
     } else if (d.viaturaEditar) {
       const v = JSON.parse(d.viaturaEditar), f = $("#formViatura");
       f.matricula.value = v.matricula; f.modelo.value = v.modelo || ""; f.km_atual.value = v.km_atual ?? ""; f.ativa.checked = !!v.ativa; f.modelo.focus();
+    } else if (d.funcEditar) {
+      const v = JSON.parse(d.funcEditar), f = $("#formFuncionario");
+      f.id.value = v.id; f.numero.value = v.numero || ""; f.nome.value = v.nome; f.departamento.value = v.departamento || "";
+      f.empresa.value = v.empresa || ""; f.ativo.checked = !!v.ativo;
+      $("#tituloFormFunc").textContent = "Editar funcionário"; f.nome.focus();
+    } else if (d.funcApagar) {
+      if (!confirm(`Remover ${d.funcNome} da lista de funcionários? Os registos de entradas e saídas mantêm-se.`)) return;
+      try { await api("DELETE", `/api/funcionarios/${d.funcApagar}`); carregarFuncionariosAdmin(); carregarSugestoes(); } catch (e) { toast(e.message, "erro"); }
     } else if (d.viaturaApagar) {
       if (!confirm(`Remover ${d.viaturaApagar} da lista da frota? O histórico mantém-se.`)) return;
       try { await api("DELETE", `/api/viaturas/${encodeURIComponent(d.viaturaApagar)}`); carregarViaturas(); carregarSugestoes(); } catch (e) { toast(e.message, "erro"); }
@@ -2062,6 +2108,16 @@ function ligarEventos() {
     try { const r = await api("POST", `/api/email/teste?destinatario=${encodeURIComponent(destino)}`); toast(`E-mail de teste enviado para ${r.enviados_para.join(", ")}. Guarde as definições se ainda não o fez.`, "ok"); }
     catch (e) { toast(e.message, "erro"); }
     ev.target.disabled = false;
+  });
+  $("#formFuncionario").addEventListener("reset", () => { $("#tituloFormFunc").textContent = "Adicionar funcionário"; setTimeout(() => ($("#formFuncionario").id.value = ""), 0); });
+  $("#formFuncionario").addEventListener("submit", async ev => {
+    ev.preventDefault();
+    const f = ev.target;
+    try {
+      await api("PUT", "/api/funcionarios", { id: f.id.value ? Number(f.id.value) : null, numero: f.numero.value.trim() || null,
+        nome: f.nome.value.trim(), departamento: f.departamento.value.trim() || null, empresa: f.empresa.value.trim() || null, ativo: f.ativo.checked });
+      toast("Funcionário guardado.", "ok"); f.reset(); carregarFuncionariosAdmin(); carregarSugestoes();
+    } catch (e) { toast(e.message, "erro"); }
   });
   $("#formViatura").addEventListener("submit", async ev => {
     ev.preventDefault();

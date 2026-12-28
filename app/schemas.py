@@ -127,6 +127,21 @@ class ViaturaIn(BaseModel):
     notas: Optional[str] = Field(default=None, max_length=300)
 
 
+class FuncionarioIn(BaseModel):
+    id: Optional[int] = None
+    numero: Optional[str] = Field(default=None, max_length=30)
+    nome: str = Field(min_length=2, max_length=150)
+    departamento: Optional[str] = Field(default=None, max_length=150)
+    empresa: Optional[str] = Field(default=None, max_length=150)
+    ativo: bool = True
+    notas: Optional[str] = Field(default=None, max_length=300)
+
+    @field_validator("numero", "nome", "departamento", "empresa", "notas", mode="before")
+    @classmethod
+    def limpar(cls, v):
+        return (v.strip() or None) if isinstance(v, str) else v
+
+
 # ------------------------------------------------------------ contas e turnos
 
 Perfil = Literal["vigilante", "admin"]

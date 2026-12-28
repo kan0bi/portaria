@@ -105,6 +105,17 @@ CREATE TABLE IF NOT EXISTS viaturas (
     notas      TEXT
 );
 
+CREATE TABLE IF NOT EXISTS funcionarios (      -- lista de funcionários (importável por CSV)
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    numero       TEXT,                      -- n.º de funcionário (opcional)
+    nome         TEXT NOT NULL,
+    chave        TEXT NOT NULL,             -- nome sem acentos e em minúsculas (para não duplicar)
+    departamento TEXT,
+    empresa      TEXT,
+    ativo        INTEGER NOT NULL DEFAULT 1,
+    notas        TEXT
+);
+
 CREATE TABLE IF NOT EXISTS definicoes (
     chave TEXT PRIMARY KEY,
     valor TEXT
@@ -205,6 +216,8 @@ CREATE TABLE IF NOT EXISTS envios_log (
 """
 
 INDICES = """
+CREATE UNIQUE INDEX IF NOT EXISTS idx_funcionarios_numero ON funcionarios(numero) WHERE numero IS NOT NULL AND numero <> '';
+CREATE INDEX IF NOT EXISTS idx_funcionarios_chave ON funcionarios(chave);
 CREATE TABLE IF NOT EXISTS correcoes_hora (     -- cada correção da hora de início feita pelo lápis
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     registo_id    INTEGER NOT NULL,

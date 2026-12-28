@@ -321,6 +321,7 @@
         <button data-sub="envios">Envios por e-mail</button>
         <button data-sub="smtp">Servidor de e-mail</button>
         <button data-sub="frota">Frota</button>
+        <button data-sub="funcionarios">Funcionários</button>
         <button data-sub="chaves">Chaves</button>
         <button data-sub="impressoras">Impressoras</button>
       </div>
@@ -448,6 +449,36 @@
               <p class="mini" style="margin:.4rem 0 0">Exemplo: <code>Matrícula;Marca e modelo;Km;Estado</code></p>
             </div></div>
         </div>
+      </div>
+      <div class="sub-vista" id="sub-funcionarios">
+          <div class="func-topo"><div class="bloco">
+            <h2 id="tituloFormFunc">Adicionar funcionário</h2>
+            <p class="subtil">Os nomes desta lista aparecem como sugestão no registo de funcionários, e o departamento é preenchido sozinho.</p>
+            <form id="formFuncionario" class="grelha-form" autocomplete="off">
+              <input type="hidden" name="id">
+              <label class="campo">N.º de funcionário <small>(opcional)</small><input type="text" name="numero" maxlength="30"></label>
+              <label class="campo">Nome completo <input type="text" name="nome" required maxlength="150"></label>
+              <label class="campo">Departamento <input type="text" name="departamento" list="dl-departamento" maxlength="150"></label>
+              <label class="campo">Empresa <input type="text" name="empresa" list="dl-empresa" maxlength="150"></label>
+              <label class="check largo"><input type="checkbox" name="ativo" checked> Ativo (desmarque quando deixar a empresa)</label>
+              <div class="largo linha-acoes" style="margin-top:0"><button type="reset" class="btn">Limpar</button><button type="submit" class="btn primario">Guardar funcionário</button></div>
+            </form>
+          </div>
+            <div class="bloco">
+              <h2>Importar de um ficheiro CSV</h2>
+              <p class="subtil">Colunas reconhecidas pelo nome: <b>Nome</b> (obrigatória), N.º, Departamento, Empresa, Estado (Ativo/Inativo), Notas. Aceita CSV do Excel (separado por ponto e vírgula) ou por vírgulas. Antes de gravar, mostra o que vai ser importado.</p>
+              <div class="linha-acoes" style="justify-content:flex-start; margin-top:0">
+                <label class="btn primario" style="cursor:pointer">Escolher ficheiro CSV<input type="file" accept=".csv,.txt,text/csv" data-importar="funcionarios" hidden></label>
+                <button type="button" class="btn" data-modelo-csv="funcionarios">Descarregar modelo</button>
+                <button type="button" class="btn" data-exportar-csv="funcionarios">Exportar a lista</button>
+              </div>
+              <label class="check"><input type="checkbox" id="atualizar-funcionarios" checked> Atualizar os que já existem (só os campos preenchidos no ficheiro)</label>
+              <p class="mini" style="margin:.4rem 0 0">Exemplo: <code>N.º;Nome;Departamento;Empresa;Estado</code>. Quem tem n.º é reconhecido pelo n.º; quem não tem, pelo nome.</p>
+            </div></div>
+          <div class="tabela-wrap"><table class="dados">
+            <thead><tr><th>N.º</th><th>Nome</th><th>Departamento</th><th>Empresa</th><th>Situação</th><th></th></tr></thead>
+            <tbody id="corpoFuncionarios"></tbody>
+          </table></div>
       </div>
       <div class="sub-vista" id="sub-impressoras">
         <div class="duas-colunas">
@@ -603,7 +634,7 @@
 </div>
 <div id="toasts" aria-live="polite"></div>
 
-<datalist id="dl-nome"></datalist><datalist id="dl-departamento"></datalist><datalist id="dl-empresa"></datalist>
+<datalist id="dl-nome"></datalist><datalist id="dl-funcionarios"></datalist><datalist id="dl-departamento"></datalist><datalist id="dl-empresa"></datalist>
 <datalist id="dl-pessoa_visitar"></datalist><datalist id="dl-modelo"></datalist><datalist id="dl-destino"></datalist>
 <datalist id="dl-matricula"></datalist><datalist id="dl-matricula_pessoal"></datalist><datalist id="dl-matriculas"></datalist><datalist id="dl-chave"></datalist>
 
