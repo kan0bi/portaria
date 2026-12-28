@@ -1069,7 +1069,6 @@ function linhaHistorico(r) {
     <td>${vig}</td>
     <td class="acoes">
       ${r.hora_fim ? "" : `<button class="btn peq" data-fechar="${r.id}">${esc(t.acaoFechar)}</button>`}
-      ${ehAdmin() ? `<button class="btn icone" title="Imprimir talão" aria-label="Imprimir talão" data-talao="${r.id}">${ICONES.talao}</button>` : ""}
       ${ehAdmin() ? `<button class="btn icone" title="Editar" aria-label="Editar" data-editar="${r.id}">${ICONES.editar}</button>` : ""}
     </td></tr>`;
 }
@@ -2073,8 +2072,6 @@ function ligarEventos() {
   $("#periodosHist").addEventListener("click", ev => { const b = ev.target.closest("button"); if (b && aplicarPeriodo(fh, b.dataset.periodo, $("#periodosHist"))) recarregar(); });
   fh.elements.matricula.addEventListener("blur", ev => (ev.target.value = normalizarMatricula(ev.target.value)));
   $("#hImprimirA4").onclick = () => imprimir(filtrosDoFormulario(fh), "a4");
-  $("#hImprimirTalao").onclick = () => imprimir(filtrosDoFormulario(fh), "talao");
-  $("#hCsv").onclick = () => descarregar(filtrosDoFormulario(fh), "csv");
   $("#hPdf").onclick = () => descarregar(filtrosDoFormulario(fh), "pdf");
   $("#hEmail").onclick = abrirEmailHistorico;
 
