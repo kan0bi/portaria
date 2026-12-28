@@ -1069,7 +1069,7 @@ function linhaHistorico(r) {
     <td>${vig}</td>
     <td class="acoes">
       ${r.hora_fim ? "" : `<button class="btn peq" data-fechar="${r.id}">${esc(t.acaoFechar)}</button>`}
-      <button class="btn icone" title="Imprimir talão" aria-label="Imprimir talão" data-talao="${r.id}">${ICONES.talao}</button>
+      ${ehAdmin() ? `<button class="btn icone" title="Imprimir talão" aria-label="Imprimir talão" data-talao="${r.id}">${ICONES.talao}</button>` : ""}
       ${ehAdmin() ? `<button class="btn icone" title="Editar" aria-label="Editar" data-editar="${r.id}">${ICONES.editar}</button>` : ""}
     </td></tr>`;
 }
