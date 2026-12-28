@@ -517,7 +517,6 @@ function linhaLivro(r) {
       <div class="placas">${placas}</div>
       <div class="botoes">
         <button class="btn saida" data-fechar="${r.id}">${ICONES.certo}${esc(t.acaoFechar)}</button>
-        <button class="btn icone" title="Imprimir talão" aria-label="Imprimir talão" data-talao="${r.id}">${ICONES.talao}</button>
         ${ehAdmin() ? `<button class="btn icone" title="Editar" aria-label="Editar" data-editar="${r.id}">${ICONES.editar}</button>` : ""}
       </div>
     </div>`;
