@@ -917,7 +917,7 @@ def _titulo(f: Filtros) -> str:
     return "Relatório de portaria"
 
 
-@app.get("/api/exportar/csv", dependencies=[Depends(utilizador_ativo)])
+@app.get("/api/exportar/csv", dependencies=[Depends(exigir_admin)])
 def exportar_csv(f: Filtros = Depends(filtros_da_query)):
     with db.ligacao() as conn:
         _, itens = procurar(conn, f)
@@ -925,7 +925,7 @@ def exportar_csv(f: Filtros = Depends(filtros_da_query)):
                     headers={"Content-Disposition": f'attachment; filename="{_nome_ficheiro("csv")}"'})
 
 
-@app.get("/api/exportar/pdf", dependencies=[Depends(utilizador_ativo)])
+@app.get("/api/exportar/pdf", dependencies=[Depends(exigir_admin)])
 def exportar_pdf(f: Filtros = Depends(filtros_da_query)):
     cfg = db.obter_definicoes()
     with db.ligacao() as conn:
