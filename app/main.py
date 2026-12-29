@@ -133,7 +133,7 @@ def _validar_e_preparar(dados: dict, tipo: str, conn, ignorar_id: Optional[int] 
         raise HTTPException(status_code=422, detail="Campos obrigatórios em falta: " + ", ".join(em_falta))
 
     aplicaveis = {
-        "funcionario": {"nome", "departamento", "observacoes"},
+        "funcionario": {"nome", "departamento", "empresa", "observacoes"},
         "viatura": {"nome", "matricula", "modelo", "km_saida", "km_entrada", "destino", "observacoes"},
         "visitante": {"nome", "categoria", "empresa", "documento", "pessoa_visitar", "departamento", "observacoes"},
         "troca": {"nome", "telemovel", "matricula_pessoal", "lugar", "etiqueta", "matricula", "modelo", "km_saida", "km_entrada", "observacoes"},
@@ -627,6 +627,10 @@ def sugestoes():
             resultado[campo] = [r[0] for r in conn.execute(
                 f"SELECT {campo}, COUNT(*) c FROM registos WHERE {campo} IS NOT NULL AND {campo} <> '' "
                 f"GROUP BY {campo} ORDER BY c DESC LIMIT 400").fetchall()]
+        for campo in ("departamento", "empresa"):   # também os da lista de funcionários
+            extra = [r[0] for r in conn.execute(f"SELECT DISTINCT {campo} FROM funcionarios WHERE ativo = 1 "
+                                                f"AND {campo} IS NOT NULL AND {campo} <> '' ORDER BY {campo}").fetchall()]
+            resultado[campo] = list(dict.fromkeys(resultado[campo] + extra))
         resultado["funcionarios"] = [r[0] for r in conn.execute(
             "SELECT nome FROM funcionarios WHERE ativo = 1 ORDER BY nome COLLATE NOCASE").fetchall()]
         resultado["matricula"] = [r[0] for r in conn.execute(

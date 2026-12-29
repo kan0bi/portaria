@@ -123,8 +123,9 @@ const TIPOS = {
     inicio: "Entrada", fim: "Saída", acaoAbrir: "Registar entrada", acaoFechar: "Registar saída",
     estadoAtivo: "No interior", contagem: "no interior",
     campos: [
-      { n: "nome", l: "Nome completo", req: true, dl: "funcionarios", largo: true },
-      { n: "departamento", l: "Departamento ou sala", dl: "departamento", largo: true },
+      { n: "nome", l: "Nome", req: true, dl: "funcionarios", largo: true },
+      { n: "departamento", l: "Sala/Departamento", dl: "departamento" },
+      { n: "empresa", l: "Empresa", dl: "empresa" },
       { n: "observacoes", l: "Observações", t: "textarea", largo: true },
     ],
   },
@@ -209,7 +210,7 @@ function badgeEstado(r) {
 }
 function detalheTexto(r, { semSala = false } = {}) {
   const p = [];
-  if (r.tipo === "funcionario") { if (r.departamento && !semSala) p.push(r.departamento); }
+  if (r.tipo === "funcionario") { if (r.departamento && !semSala) p.push(r.departamento); if (r.empresa) p.push(r.empresa); }
   else if (r.tipo === "viatura") {
     if (r.modelo) p.push(r.modelo);
     if (r.destino && !semSala) p.push(`destino ${r.destino}`);
@@ -668,12 +669,14 @@ function abrirFormulario(tipo, registo = null, preenchido = {}) {
   }
   // Funcionário da lista: o departamento é preenchido sozinho
   if (tipo === "funcionario" && form.elements.nome && form.elements.departamento) {
-    const dep = form.elements.departamento;
-    dep.addEventListener("input", () => (dep.dataset.auto = ""));
+    const campos = [["departamento", form.elements.departamento], ["empresa", form.elements.empresa]].filter(([, el]) => el);
+    campos.forEach(([, el]) => el.addEventListener("input", () => (el.dataset.auto = "")));
     const aoEscreverNome = () => {
       const f = funcionarioPorNome(form.elements.nome.value);
-      if (f && f.departamento && (dep.value === "" || dep.dataset.auto === "1")) { dep.value = f.departamento; dep.dataset.auto = "1"; }
-      else if (!f && dep.dataset.auto === "1") { dep.value = ""; dep.dataset.auto = ""; }
+      campos.forEach(([k, el]) => {
+        if (f && f[k] && (el.value === "" || el.dataset.auto === "1")) { el.value = f[k]; el.dataset.auto = "1"; }
+        else if (!f && el.dataset.auto === "1") { el.value = ""; el.dataset.auto = ""; }
+      });
     };
     form.elements.nome.addEventListener("input", aoEscreverNome);
     form.elements.nome.addEventListener("change", aoEscreverNome);
@@ -1705,7 +1708,7 @@ function preencherFormImpressora(i) {
 const MODELOS_CSV = {
   viaturas: "Matrícula;Marca e modelo;Km;Estado;Notas\nAA-12-BB;Renault Clio;45210;Ativa;\nCC-34-DD;Peugeot Partner;88020;Ativa;Técnicos\n",
   chaves: "Edifício;Código;Sala;Descrição;Estado\nEdifício 6;1;Sala 6.01;;Ativa\nEdifício 6;2;Sala 6.02;;Ativa\nEdifício 7;1;Receção;gancho 14;Ativa\n",
-  funcionarios: "N.º;Nome;Departamento;Empresa;Estado;Notas\n101;João Silva;Contabilidade;Grupo Nova Imagem;Ativo;\n102;Inês Marques;Recursos Humanos;Grupo Nova Imagem;Ativo;\n;Pedro Lopes;Manutenção;Light Film;Ativo;sem n.º\n",
+  funcionarios: "Nome;Sala/Departamento;Empresa;N.º;Estado\nJoão Silva;Contabilidade;Grupo Nova Imagem;101;Ativo\nInês Marques;Recursos Humanos;Grupo Nova Imagem;102;Ativo\nPedro Lopes;Manutenção;Light Film;;Ativo\n",
 };
 
 function descarregarTexto(nome, texto) {
@@ -1720,7 +1723,7 @@ async function exportarLista(tipo) {
   try {
     const lista = await api("GET", tipo === "viaturas" ? "/api/viaturas" : tipo === "funcionarios" ? "/api/funcionarios" : "/api/chaves");
     if (tipo === "funcionarios") {
-      const linhasF = [["N.º", "Nome", "Departamento", "Empresa", "Estado", "Notas"], ...lista.map(f => [f.numero, f.nome, f.departamento, f.empresa, f.ativo ? "Ativo" : "Inativo", f.notas])];
+      const linhasF = [["Nome", "Sala/Departamento", "Empresa", "N.º", "Estado", "Notas"], ...lista.map(f => [f.nome, f.departamento, f.empresa, f.numero, f.ativo ? "Ativo" : "Inativo", f.notas])];
       descarregarTexto(`funcionarios_${isoData(new Date())}.csv`, linhasF.map(l => l.map(celula).join(";")).join("\r\n") + "\r\n");
       return;
     }
