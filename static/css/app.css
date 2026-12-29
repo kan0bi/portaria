@@ -571,6 +571,19 @@ td.hora-alterada .marca-alterada { white-space: normal; }
 .mapa-minimizado button:hover, .mapa-minimizado button:focus-visible { background: rgba(255,255,255,.12); }
 .mapa-minimizado svg { width: 20px; height: 20px; }
 
+/* anexo PDF aberto na aplicação (usa a mesma janela do mapa) */
+.jp-caixa h2 { font-size: 1.2rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.jp-caixa .jm-botoes { align-items: center; flex-shrink: 0; }
+.jp-caixa .jm-botoes .btn { text-decoration: none; margin-right: .4rem; }
+.jp-caixa iframe { width: 100%; height: 82vh; border: 1px solid var(--linha); border-radius: var(--r-peq); background: #525659; }
+.jp-caixa.cheio iframe { flex: 1; height: auto; min-height: 0; }
+#jpCheio svg + svg { display: none; }
+.jp-caixa.cheio #jpCheio svg { display: none; }
+.jp-caixa.cheio #jpCheio svg + svg { display: block; }
+.anexos .anexo-pdf { display: inline-flex; border-radius: var(--r-peq); overflow: hidden; }
+.anexos .anexo-pdf .btn { border-radius: 0; }
+.anexos .anexo-pdf .btn + .btn { border-left: 0; }
+
 /* administração › funcionários: formulário e importação lado a lado, lista por baixo em largura total */
 .func-topo { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.2rem; margin-bottom: 1.2rem; align-items: start; }
 .func-topo .bloco { margin: 0; }

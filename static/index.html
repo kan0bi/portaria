@@ -626,6 +626,20 @@
     <div class="jm-corpo" id="jmCorpo"></div>
   </div>
 </div>
+<!-- Anexo em PDF aberto dentro da aplicação -->
+<div class="janela-mapa hidden" id="janelaPdf" role="dialog" aria-modal="true" aria-labelledby="jpTitulo">
+  <div class="jm-caixa jp-caixa" id="jpCaixa">
+    <header>
+      <h2 id="jpTitulo">Anexo</h2>
+      <div class="jm-botoes">
+        <a class="btn peq" id="jpDescarregar" href="#" download>Descarregar</a>
+        <button class="jm-btn" id="jpCheio" title="Ecrã inteiro" aria-label="Ecrã inteiro"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg></button>
+        <button class="jm-btn" id="jpFechar" title="Fechar" aria-label="Fechar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </div>
+    </header>
+    <div class="jm-corpo" id="jpCorpo"></div>
+  </div>
+</div>
 <div class="mapa-minimizado hidden" id="mapaMinimizado">
   <button class="mm-abrir" id="mmAbrir" title="Voltar a abrir o mapa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/></svg>Mapa das instalações</button>
   <button class="mm-fechar" id="mmFechar" title="Fechar o mapa" aria-label="Fechar o mapa"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>

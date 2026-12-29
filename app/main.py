@@ -1377,8 +1377,18 @@ def apagar_email(email_id: int):
     return {"ok": True}
 
 
+def _e_pdf(caminho, nome: str, tipo: str | None) -> bool:
+    if (tipo or "").lower() == "application/pdf" or nome.lower().endswith(".pdf"):
+        try:
+            with open(caminho, "rb") as f:
+                return f.read(5) == b"%PDF-"
+        except OSError:
+            return False
+    return False
+
+
 @app.get("/api/emails/anexos/{anexo_id}", dependencies=[Depends(utilizador_ativo)])
-def descarregar_anexo(anexo_id: int):
+def descarregar_anexo(anexo_id: int, ver: bool = False):
     with db.ligacao() as conn:
         a = conn.execute("SELECT * FROM emails_anexos WHERE id = ?", (anexo_id,)).fetchone()
     if not a or not a["caminho"]:
@@ -1386,6 +1396,11 @@ def descarregar_anexo(anexo_id: int):
     caminho = correio.caminho_anexo(a["caminho"])
     if not caminho.exists():
         raise HTTPException(status_code=404, detail="O ficheiro do anexo já não existe.")
+    if ver:  # abrir dentro da aplicação: só PDF verdadeiros
+        if not _e_pdf(caminho, a["nome"], a["tipo"]):
+            raise HTTPException(status_code=415, detail="Só os anexos em PDF podem ser abertos na aplicação.")
+        return FileResponse(caminho, media_type="application/pdf", filename=a["nome"], content_disposition_type="inline",
+                            headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"})
     tipo = a["tipo"] or mimetypes.guess_type(a["nome"])[0] or "application/octet-stream"
     return FileResponse(caminho, media_type=tipo, filename=a["nome"])
 

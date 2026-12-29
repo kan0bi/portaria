@@ -471,6 +471,27 @@ function fecharMapa() {
   $("#jmCaixa").classList.remove("cheio");
   $("#jmCorpo").innerHTML = "";
 }
+const ehPdf = a => (a.tipo || "").toLowerCase() === "application/pdf" || /\.pdf$/i.test(a.nome || "");
+function abrirPdf(id, nome) {
+  $("#jpTitulo").textContent = nome;
+  $("#jpTitulo").title = nome;
+  $("#jpDescarregar").href = `/api/emails/anexos/${id}`;
+  $("#jpDescarregar").setAttribute("download", nome);
+  $("#jpCorpo").innerHTML = `<iframe src="/api/emails/anexos/${id}?ver=1#toolbar=0&navpanes=0&view=FitH" title="${esc(nome)}"></iframe>`;
+  $("#janelaPdf").classList.remove("hidden");
+}
+function fecharPdf() {
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  $("#janelaPdf").classList.add("hidden");
+  $("#jpCaixa").classList.remove("cheio");
+  $("#jpCorpo").innerHTML = "";
+}
+function alternarCheioPdf() {
+  const caixa = $("#jpCaixa");
+  if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
+  if (caixa.requestFullscreen) caixa.requestFullscreen().catch(() => caixa.classList.toggle("cheio"));
+  else caixa.classList.toggle("cheio");
+}
 function alternarEcraInteiro() {
   const caixa = $("#jmCaixa");
   if (document.fullscreenElement) { document.exitFullscreen().catch(() => {}); return; }
@@ -480,6 +501,9 @@ function alternarEcraInteiro() {
 document.addEventListener("fullscreenchange", () => {
   const cheio = document.fullscreenElement === $("#jmCaixa");
   $("#jmCaixa").classList.toggle("cheio", cheio);
+  const cheioPdf = document.fullscreenElement === $("#jpCaixa");
+  $("#jpCaixa").classList.toggle("cheio", cheioPdf);
+  $("#jpCheio").title = $("#jpCheio").ariaLabel = cheioPdf ? "Sair do ecrã inteiro" : "Ecrã inteiro";
   $("#jmCheio").title = $("#jmCheio").ariaLabel = cheio ? "Sair do ecrã inteiro" : "Ecrã inteiro";
 });
 
@@ -1632,7 +1656,9 @@ async function abrirEmail(id) {
         ${ehAdmin() ? `<button class="btn perigo" data-apagar-email="${m.id}">Apagar</button>` : ""}
       </div>
       ${m.anexos.length ? `<div class="anexos">${m.anexos.map(a => a.disponivel
-        ? `<a class="btn peq" href="/api/emails/anexos/${a.id}" download>📎 ${esc(a.nome)} <span class="mini">${tamanho(a.tamanho)}</span></a>`
+        ? (ehPdf(a)
+          ? `<span class="anexo-pdf"><button type="button" class="btn peq primario" data-abrir-pdf="${a.id}" data-pdf-nome="${esc(a.nome)}" title="Abrir o PDF aqui na aplicação">📄 Abrir ${esc(a.nome)} <span class="mini">${tamanho(a.tamanho)}</span></button><a class="btn peq" href="/api/emails/anexos/${a.id}" download title="Descarregar">⬇</a></span>`
+          : `<a class="btn peq" href="/api/emails/anexos/${a.id}" download>📎 ${esc(a.nome)} <span class="mini">${tamanho(a.tamanho)}</span></a>`)
         : `<span class="btn peq" title="Anexo demasiado grande para guardar">📎 ${esc(a.nome)} (não guardado)</span>`).join("")}</div>` : ""}
       <div id="corpoEmail"></div>`;
     const mostrar = formatado => {
@@ -1927,10 +1953,18 @@ function ligarEventos() {
   $("#jmFechar").onclick = fecharMapa;
   $("#mmAbrir").onclick = abrirMapa;
   $("#mmFechar").onclick = fecharMapa;
+  $("#jpCheio").onclick = alternarCheioPdf;
+  $("#jpFechar").onclick = fecharPdf;
+  $("#janelaPdf").addEventListener("mousedown", ev => { if (ev.target.id === "janelaPdf") fecharPdf(); });
+  document.addEventListener("click", ev => {
+    const b = ev.target.closest("[data-abrir-pdf]");
+    if (b) abrirPdf(b.dataset.abrirPdf, b.dataset.pdfNome);
+  });
   $("#janelaMapa").addEventListener("mousedown", ev => { if (ev.target.id === "janelaMapa") minimizarMapa(); });
   $("#modal").addEventListener("mousedown", ev => { if (ev.target.id === "modal") fecharModal(); });
   document.addEventListener("keydown", ev => {
     const modalAberto = !$("#modal").classList.contains("hidden");
+    if (ev.key === "Escape" && !$("#janelaPdf").classList.contains("hidden") && !document.fullscreenElement) { fecharPdf(); return; }
     if (ev.key === "Escape" && modalAberto) fecharModal();
     else if (ev.key === "Escape" && !$("#janelaMapa").classList.contains("hidden") && !document.fullscreenElement) minimizarMapa();
     const atalhos = { F1: "funcionario", F2: "viatura", F3: "troca", F4: "achado" };
