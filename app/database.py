@@ -322,6 +322,8 @@ def _migrar(conn) -> None:
     _migrar_chaves(conn)
     if "descricao" not in {r["name"] for r in conn.execute("PRAGMA table_info(edificios)")}:
         conn.execute("ALTER TABLE edificios ADD COLUMN descricao TEXT")
+    if "apagado" not in {r["name"] for r in conn.execute("PRAGMA table_info(utilizadores)")}:
+        conn.execute("ALTER TABLE utilizadores ADD COLUMN apagado INTEGER NOT NULL DEFAULT 0")
     # colunas acrescentadas em versões mais recentes
     existentes = {r["name"] for r in conn.execute("PRAGMA table_info(registos)")}
     for coluna, definicao in (("chave_id", "INTEGER"), ("edificio", "TEXT"), ("etiqueta", "TEXT"),

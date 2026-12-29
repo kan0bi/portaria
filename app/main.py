@@ -267,6 +267,36 @@ def login(dados: Login, request: Request, response: Response):
     return {"ok": True}
 
 
+@app.delete("/api/utilizadores/{uid}")
+def apagar_utilizador(uid: int, admin: dict = Depends(exigir_admin)):
+    """Apaga a conta. Se já tiver turnos ou registos, o nome fica no histórico, mas a conta
+    desaparece da lista, deixa de poder entrar e o número fica livre para outra pessoa."""
+    if uid == admin["id"]:
+        raise HTTPException(status_code=409, detail="Não pode apagar a sua própria conta.")
+    with db.ligacao() as conn:
+        u = conn.execute("SELECT * FROM utilizadores WHERE id = ? AND apagado = 0", (uid,)).fetchone()
+        if not u:
+            raise HTTPException(status_code=404, detail="Utilizador não encontrado.")
+        if u["perfil"] == "admin" and u["ativo"] and _admins_ativos(conn, uid) == 0:
+            raise HTTPException(status_code=409, detail="Tem de existir pelo menos uma conta de administração ativa.")
+        conn.execute("UPDATE turnos SET fim = ?, fechado_por = ?, notas_fim = COALESCE(notas_fim, "
+                     "'Fechado: a conta foi apagada.') WHERE utilizador_id = ? AND fim IS NULL",
+                     (db.agora(), admin["id"], uid))
+        conn.execute("DELETE FROM sessoes WHERE utilizador_id = ?", (uid,))
+        usado = any(conn.execute(q, (uid,)).fetchone() for q in (
+            "SELECT 1 FROM turnos WHERE utilizador_id = ? LIMIT 1",
+            "SELECT 1 FROM registos WHERE criado_por = ?1 OR fechado_por = ?1 OR hora_corrigida_por = ?1 LIMIT 1",
+            "SELECT 1 FROM correcoes_hora WHERE utilizador_id = ? LIMIT 1",
+            "SELECT 1 FROM emails WHERE arquivado_por = ? LIMIT 1",
+            "SELECT 1 FROM envios_log WHERE utilizador_id = ? LIMIT 1"))
+        if usado:
+            conn.execute("UPDATE utilizadores SET apagado = 1, ativo = 0, password_hash = '!', "
+                         "numero = numero || '#apagado-' || id WHERE id = ?", (uid,))
+        else:
+            conn.execute("DELETE FROM utilizadores WHERE id = ?", (uid,))
+    return {"ok": True, "historico_mantido": usado}
+
+
 @app.post("/api/logout")
 def logout(response: Response, portaria_sessao: Optional[str] = Cookie(default=None)):
     auth.terminar_sessao(portaria_sessao, response)
@@ -402,7 +432,7 @@ def listar_utilizadores():
         linhas = conn.execute(
             "SELECT u.id, u.numero, u.nome, u.perfil, u.ativo, u.mudar_password, u.ultimo_login, u.criado_em, "
             "(SELECT t.inicio FROM turnos t WHERE t.utilizador_id = u.id AND t.fim IS NULL LIMIT 1) AS turno_aberto "
-            "FROM utilizadores u ORDER BY u.ativo DESC, u.perfil, u.numero").fetchall()
+            "FROM utilizadores u WHERE u.apagado = 0 ORDER BY u.ativo DESC, u.perfil, u.numero").fetchall()
     return [dict(r) for r in linhas]
 
 

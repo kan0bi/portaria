@@ -1194,7 +1194,8 @@ async function carregarUtilizadores() {
       <td>${u.ativo ? '<span class="estado curso">Ativa</span>' : '<span class="estado fim">Desativada</span>'}</td>
       <td>${u.turno_aberto ? `Em turno desde ${esc(fmtHora(u.turno_aberto))}` : '<span class="subtil">—</span>'}</td>
       <td class="num">${u.ultimo_login ? fmtDH(u.ultimo_login) : '<span class="subtil">nunca</span>'}</td>
-      <td class="acoes"><button class="btn peq" data-editar-utilizador='${esc(JSON.stringify(u))}'>Editar</button></td></tr>`).join("");
+      <td class="acoes"><button class="btn peq" data-editar-utilizador='${esc(JSON.stringify(u))}'>Editar</button>
+        ${estado.eu && estado.eu.id === u.id ? "" : `<button class="btn peq perigo" data-apagar-utilizador="${u.id}" data-util-nome="${esc(u.nome)}" data-util-num="${esc(u.numero)}">Apagar</button>`}</td></tr>`).join("");
   } catch (e) { toast(e.message, "erro"); }
 }
 
@@ -1837,7 +1838,7 @@ function ligarEventos() {
     if (ev.target.closest("#btnMapa")) { abrirMapa(); return; }
     const lapis = ev.target.closest("[data-hora]");
     if (lapis) { corrigirHora(Number(lapis.dataset.hora)); return; }
-    const el = ev.target.closest("[data-novo],[data-fechar],[data-editar],[data-talao],[data-pag],[data-viatura-editar],[data-viatura-apagar],[data-func-editar],[data-func-apagar],[data-editar-utilizador],[data-terminar-turno],[data-ver-turno],[data-editar-modelo],[data-enviar-modelo],[data-chave],[data-chave-editar],[data-chave-apagar],[data-edificio-editar],[data-edificio-apagar],[data-testar-imp],[data-editar-imp],[data-apagar-imp],[data-usar-imp],#segEdificios [data-edificio],[data-email],[data-arquivar],[data-apagar-email]");
+    const el = ev.target.closest("[data-novo],[data-fechar],[data-editar],[data-talao],[data-pag],[data-viatura-editar],[data-viatura-apagar],[data-func-editar],[data-func-apagar],[data-editar-utilizador],[data-apagar-utilizador],[data-terminar-turno],[data-ver-turno],[data-editar-modelo],[data-enviar-modelo],[data-chave],[data-chave-editar],[data-chave-apagar],[data-edificio-editar],[data-edificio-apagar],[data-testar-imp],[data-editar-imp],[data-apagar-imp],[data-usar-imp],#segEdificios [data-edificio],[data-email],[data-arquivar],[data-apagar-email]");
     if (!el) return;
     const d = el.dataset;
     if (d.novo) abrirFormulario(d.novo);
@@ -1910,6 +1911,9 @@ function ligarEventos() {
     } else if (d.funcApagar) {
       if (!confirm(`Remover ${d.funcNome} da lista de funcionários? Os registos de entradas e saídas mantêm-se.`)) return;
       try { await api("DELETE", `/api/funcionarios/${d.funcApagar}`); carregarFuncionariosAdmin(); carregarSugestoes(); } catch (e) { toast(e.message, "erro"); }
+    } else if (d.apagarUtilizador) {
+      if (!confirm(`Apagar a conta de ${d.utilNome} (n.º ${d.utilNum})?\n\nDeixa de poder iniciar sessão e sai da lista. Os turnos e registos já feitos continuam no histórico, com o mesmo nome.`)) return;
+      try { await api("DELETE", `/api/utilizadores/${d.apagarUtilizador}`); toast(`Conta de ${d.utilNome} apagada.`); carregarUtilizadores(); } catch (e) { toast(e.message, "erro"); }
     } else if (d.viaturaApagar) {
       if (!confirm(`Remover ${d.viaturaApagar} da lista da frota? O histórico mantém-se.`)) return;
       try { await api("DELETE", `/api/viaturas/${encodeURIComponent(d.viaturaApagar)}`); carregarViaturas(); carregarSugestoes(); } catch (e) { toast(e.message, "erro"); }
