@@ -73,6 +73,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .guarita-painel .empresa { font-family: var(--f-sinal); font-weight: 600; font-size: 1.4rem; letter-spacing: .02em; }
 .logo-entrada { display: block; height: 140px; width: auto; margin-bottom: .6rem; }
 .logo-lateral { display: block; width: 150px; height: auto; margin-bottom: .35rem; }
+.lateral .marca .marca-sub { display: block; width: 111px; margin-left: 26px; font-size: .78rem; letter-spacing: .01em; white-space: nowrap;
+  text-align: justify; text-align-last: justify; opacity: .85; }   /* mesma largura de "GRUPO NOVA IMAGEM" no logótipo */
+.lateral .marca .marca-sub .js-versao { display: block; text-align: center; text-align-last: center; font-size: .72rem; opacity: .75; margin-top: .1rem; }
 .guarita-painel .empresa small { display: block; font-family: var(--f-texto); font-weight: 400; font-size: .95rem; opacity: .75; letter-spacing: 0; }
 .relogio-grande { font-family: var(--f-sinal); font-weight: 700; font-size: clamp(5rem, 12vw, 10rem); line-height: .9; font-variant-numeric: tabular-nums; }
 .relogio-grande .seg { color: var(--sinal); }
