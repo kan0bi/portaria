@@ -57,7 +57,7 @@ def utilizador_atual(request: Request, portaria_sessao: Optional[str] = Cookie(d
         raise HTTPException(status_code=401, detail="Sessão terminada. Inicie sessão novamente.")
     with db.ligacao() as conn:
         linha = conn.execute(
-            "SELECT u.id, u.numero, u.nome, u.perfil, u.mudar_password, u.ativo, s.expira_em "
+            "SELECT u.id, u.numero, u.numero_vigilante, u.nome, u.perfil, u.mudar_password, u.ativo, s.expira_em "
             "FROM sessoes s JOIN utilizadores u ON u.id = s.utilizador_id WHERE s.token = ?",
             (portaria_sessao,),
         ).fetchone()

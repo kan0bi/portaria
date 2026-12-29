@@ -324,6 +324,10 @@ def _migrar(conn) -> None:
         conn.execute("ALTER TABLE edificios ADD COLUMN descricao TEXT")
     if "apagado" not in {r["name"] for r in conn.execute("PRAGMA table_info(utilizadores)")}:
         conn.execute("ALTER TABLE utilizadores ADD COLUMN apagado INTEGER NOT NULL DEFAULT 0")
+    if "numero_vigilante" not in {r["name"] for r in conn.execute("PRAGMA table_info(utilizadores)")}:
+        conn.execute("ALTER TABLE utilizadores ADD COLUMN numero_vigilante TEXT")
+    conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_util_num_vig ON utilizadores(numero_vigilante COLLATE NOCASE) "
+                 "WHERE numero_vigilante IS NOT NULL AND numero_vigilante <> ''")
     # colunas acrescentadas em versões mais recentes
     existentes = {r["name"] for r in conn.execute("PRAGMA table_info(registos)")}
     for coluna, definicao in (("chave_id", "INTEGER"), ("edificio", "TEXT"), ("etiqueta", "TEXT"),

@@ -163,11 +163,18 @@ class UtilizadorIn(BaseModel):
     perfil: Perfil = "vigilante"
     ativo: bool = True
     password: Optional[str] = Field(default=None, max_length=200)  # obrigatória ao criar
+    numero_vigilante: Optional[str] = Field(default=None, max_length=30)  # n.º de cartão; também serve para entrar
 
     @field_validator("numero", "nome", mode="before")
     @classmethod
     def limpar(cls, v):
         return v.strip() if isinstance(v, str) else v
+
+    @field_validator("numero_vigilante", mode="before")
+    @classmethod
+    def limpar_num(cls, v):
+        v = v.strip() if isinstance(v, str) else v
+        return v or None
 
 
 class NotasTurno(BaseModel):

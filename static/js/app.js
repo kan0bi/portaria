@@ -27,6 +27,7 @@ const estado = {
   modelos: [],
 };
 const ehAdmin = () => estado.eu && estado.eu.perfil === "admin";
+const numVig = u => (u && (u.numero_vigilante || u.numero)) || "";
 
 class ErroApi extends Error { constructor(msg, status) { super(msg); this.status = status; } }
 
@@ -267,7 +268,7 @@ async function mostrarInicioTurno() {
   const eu = estado.eu;
   const h = new Date().getHours();
   $("#saudacao").textContent = `${h < 13 ? "Bom dia" : h < 20 ? "Boa tarde" : "Boa noite"}, ${eu.nome.split(" ")[0]}`;
-  $("#saudacaoSub").textContent = `Vigilante n.º ${eu.numero}. Inicie o turno para começar a registar.`;
+  $("#saudacaoSub").textContent = `Vigilante n.º ${numVig(eu)}. Inicie o turno para começar a registar.`;
   $("#passagemTurno").innerHTML = "";
   mostrarEcra("ecraTurno");
   try {
@@ -308,7 +309,7 @@ function atualizarCartaoTurno() {
   if (!eu) return;
   $("#iniciais").textContent = iniciais(eu.nome);
   $("#nomeUtilizador").textContent = eu.nome;
-  $("#numeroUtilizador").textContent = `${eu.perfil === "admin" ? "Administração" : "Vigilante"} n.º ${eu.numero}`;
+  $("#numeroUtilizador").textContent = eu.perfil === "admin" ? `Administração · ${eu.numero}` : `Vigilante n.º ${numVig(eu)}`;
   $("#btnTerminarTurno").classList.toggle("hidden", eu.perfil === "admin");
   if (eu.perfil === "admin") {
     $("#estadoTurno").textContent = "Acesso total. A administração não faz turnos.";
@@ -1213,6 +1214,7 @@ async function carregarUtilizadores() {
     const lista = await api("GET", "/api/utilizadores");
     $("#corpoUtilizadores").innerHTML = lista.map(u => `<tr>
       <td class="num" style="font-size:1.1rem; font-weight:600">${esc(u.numero)}</td>
+      <td class="num" style="font-size:1.1rem; font-weight:600">${u.numero_vigilante ? esc(u.numero_vigilante) : '<span class="subtil">—</span>'}</td>
       <td><b>${esc(u.nome)}</b>${u.mudar_password ? '<span class="etiqueta auto">Palavra-passe por definir</span>' : ""}</td>
       <td>${u.perfil === "admin" ? "Administração" : "Vigilante"}</td>
       <td>${u.ativo ? '<span class="estado curso">Ativa</span>' : '<span class="estado fim">Desativada</span>'}</td>
@@ -1227,7 +1229,8 @@ function abrirFormUtilizador(u = null) {
   abrirModal(u ? `Editar ${esc(u.nome)}` : "Adicionar vigilante", `
     <form id="formUtilizador" autocomplete="off">
       <div class="grelha-form">
-        <label class="campo">Número de vigilante <span class="req">*</span><input type="text" name="numero" required value="${esc(u ? u.numero : "")}" data-foco></label>
+        <label class="campo">Número de vigilante <small>serve para entrar</small><input type="text" name="numero_vigilante" maxlength="30" value="${esc(u && u.numero_vigilante ? u.numero_vigilante : "")}" data-foco></label>
+        <label class="campo">Utilizador <span class="req">*</span> <small>também serve para entrar</small><input type="text" name="numero" required value="${esc(u ? u.numero : "")}"></label>
         <label class="campo">Perfil
           <select name="perfil"><option value="vigilante">Vigilante</option><option value="admin" ${u && u.perfil === "admin" ? "selected" : ""}>Administração</option></select>
         </label>
@@ -1242,10 +1245,10 @@ function abrirFormUtilizador(u = null) {
   $("#formUtilizador").onsubmit = async ev => {
     ev.preventDefault();
     const f = ev.target;
-    const corpo = { numero: f.numero.value.trim(), nome: f.nome.value.trim(), perfil: f.perfil.value, ativo: f.ativo.checked, password: f.password.value || null };
+    const corpo = { numero: f.numero.value.trim(), numero_vigilante: f.numero_vigilante.value.trim() || null, nome: f.nome.value.trim(), perfil: f.perfil.value, ativo: f.ativo.checked, password: f.password.value || null };
     try {
       if (u) await api("PUT", `/api/utilizadores/${u.id}`, corpo); else await api("POST", "/api/utilizadores", corpo);
-      toast(u ? "Conta atualizada." : `Vigilante ${corpo.numero} adicionado.`, "ok");
+      toast(u ? "Conta atualizada." : `${corpo.nome} adicionado.`, "ok");
       fecharModal(); carregarUtilizadores();
     } catch (e) { toast(e.message, "erro"); }
   };

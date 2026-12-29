@@ -27,8 +27,8 @@
   <div class="entrada-form">
     <form id="formEntrar" autocomplete="off" novalidate>
       <h1>Iniciar sessão</h1>
-      <p class="lead">Use o seu número de vigilante e a palavra-passe.</p>
-      <label class="campo">Número de vigilante
+      <p class="lead">Use o seu número de vigilante (ou o seu utilizador) e a palavra-passe.</p>
+      <label class="campo">Número de vigilante ou utilizador
         <input type="text" name="numero" inputmode="text" autocomplete="username" required autofocus>
       </label>
       <label class="campo">Palavra-passe
@@ -326,11 +326,11 @@
 
       <div class="sub-vista ativa" id="sub-utilizadores">
         <div class="barra-resultados" style="margin-top:0">
-          <span class="subtil">Cada vigilante entra com o seu número. As contas novas têm de mudar a palavra-passe no primeiro acesso.</span>
+          <span class="subtil">Cada vigilante entra com o seu número de vigilante ou com o utilizador. As contas novas têm de mudar a palavra-passe no primeiro acesso.</span>
           <button class="btn primario" id="btnNovoUtilizador">Adicionar vigilante</button>
         </div>
         <div class="tabela-wrap"><table class="dados">
-          <thead><tr><th>Número</th><th>Nome</th><th>Perfil</th><th>Estado</th><th>Turno</th><th>Último acesso</th><th></th></tr></thead>
+          <thead><tr><th>Utilizador</th><th>N.º de vigilante</th><th>Nome</th><th>Perfil</th><th>Estado</th><th>Turno</th><th>Último acesso</th><th></th></tr></thead>
           <tbody id="corpoUtilizadores"></tbody>
         </table></div>
       </div>

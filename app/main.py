@@ -91,7 +91,7 @@ def _obter(conn, registo_id: int) -> dict:
 
 
 def _publico(u: dict) -> dict:
-    return {k: u[k] for k in ("id", "numero", "nome", "perfil", "mudar_password", "turno") if k in u}
+    return {k: u[k] for k in ("id", "numero", "numero_vigilante", "nome", "perfil", "mudar_password", "turno") if k in u}
 
 
 def _atualizar_viatura(conn, matricula: Optional[str], modelo: Optional[str], km: Optional[int]) -> None:
@@ -255,7 +255,10 @@ def login(dados: Login, request: Request, response: Response):
     ip = _ip(request)
     auth.verificar_bloqueio(dados.numero, ip)
     with db.ligacao() as conn:
-        u = conn.execute("SELECT * FROM utilizadores WHERE numero = ? COLLATE NOCASE", (dados.numero.strip(),)).fetchone()
+        entrada = dados.numero.strip()  # utilizador ou número de vigilante
+        u = conn.execute("SELECT * FROM utilizadores WHERE apagado = 0 AND (numero = ?1 COLLATE NOCASE "
+                         "OR numero_vigilante = ?1 COLLATE NOCASE) ORDER BY numero = ?1 COLLATE NOCASE DESC LIMIT 1",
+                         (entrada,)).fetchone()
         if not u or not db.verificar_password(dados.password, u["password_hash"]):
             auth.registar_falha(dados.numero, ip)
             raise HTTPException(status_code=401, detail="Número ou palavra-passe incorretos.")
@@ -291,7 +294,7 @@ def apagar_utilizador(uid: int, admin: dict = Depends(exigir_admin)):
             "SELECT 1 FROM envios_log WHERE utilizador_id = ? LIMIT 1"))
         if usado:
             conn.execute("UPDATE utilizadores SET apagado = 1, ativo = 0, password_hash = '!', "
-                         "numero = numero || '#apagado-' || id WHERE id = ?", (uid,))
+                         "numero = numero || '#apagado-' || id, numero_vigilante = NULL WHERE id = ?", (uid,))
         else:
             conn.execute("DELETE FROM utilizadores WHERE id = ?", (uid,))
     return {"ok": True, "historico_mantido": usado}
@@ -345,7 +348,7 @@ def passagem_de_turno(u: dict = Depends(utilizador_ativo)):
             "SELECT t.*, u.nome AS vigilante FROM turnos t JOIN utilizadores u ON u.id = t.utilizador_id "
             "WHERE t.fim IS NOT NULL ORDER BY t.fim DESC LIMIT 1").fetchone()
         abertos = conn.execute(
-            "SELECT t.id, t.inicio, u.nome AS vigilante, u.numero FROM turnos t "
+            "SELECT t.id, t.inicio, u.nome AS vigilante, COALESCE(NULLIF(u.numero_vigilante, ''), u.numero) AS numero FROM turnos t "
             "JOIN utilizadores u ON u.id = t.utilizador_id WHERE t.fim IS NULL AND t.utilizador_id <> ?",
             (u["id"],)).fetchall()
         em_curso = conn.execute("SELECT COUNT(*) FROM registos WHERE hora_fim IS NULL").fetchone()[0]
@@ -417,7 +420,7 @@ def listar_turnos(limite: int = Query(default=60, ge=1, le=500), u: dict = Depen
     restricao, params = ("WHERE t.utilizador_id = ?", [u["id"]]) if u["perfil"] != "admin" else ("", [])
     with db.ligacao() as conn:
         linhas = conn.execute(
-            "SELECT t.*, u.nome AS vigilante, u.numero, "
+            "SELECT t.*, u.nome AS vigilante, COALESCE(NULLIF(u.numero_vigilante, ''), u.numero) AS numero, "
             "(SELECT COUNT(*) FROM registos r WHERE r.turno_id = t.id) AS registos "
             f"FROM turnos t JOIN utilizadores u ON u.id = t.utilizador_id {restricao} "
             "ORDER BY t.inicio DESC LIMIT ?", params + [limite]).fetchall()
@@ -430,7 +433,7 @@ def listar_turnos(limite: int = Query(default=60, ge=1, le=500), u: dict = Depen
 def listar_utilizadores():
     with db.ligacao() as conn:
         linhas = conn.execute(
-            "SELECT u.id, u.numero, u.nome, u.perfil, u.ativo, u.mudar_password, u.ultimo_login, u.criado_em, "
+            "SELECT u.id, u.numero, u.numero_vigilante, u.nome, u.perfil, u.ativo, u.mudar_password, u.ultimo_login, u.criado_em, "
             "(SELECT t.inicio FROM turnos t WHERE t.utilizador_id = u.id AND t.fim IS NULL LIMIT 1) AS turno_aberto "
             "FROM utilizadores u WHERE u.apagado = 0 ORDER BY u.ativo DESC, u.perfil, u.numero").fetchall()
     return [dict(r) for r in linhas]
@@ -442,11 +445,20 @@ def criar_utilizador(dados: UtilizadorIn):
         raise HTTPException(status_code=422, detail="Defina uma palavra-passe inicial com pelo menos 6 caracteres.")
     with db.ligacao() as conn:
         if conn.execute("SELECT 1 FROM utilizadores WHERE numero = ? COLLATE NOCASE", (dados.numero,)).fetchone():
-            raise HTTPException(status_code=409, detail=f"Já existe um utilizador com o número {dados.numero}.")
+            raise HTTPException(status_code=409, detail=f"O utilizador «{dados.numero}» já existe.")
+        _verificar_identificadores(conn, dados)
         cur = conn.execute(
-            "INSERT INTO utilizadores (numero, nome, perfil, password_hash, mudar_password, ativo) VALUES (?,?,?,?,1,?)",
-            (dados.numero, dados.nome, dados.perfil, db.hash_password(dados.password), 1 if dados.ativo else 0))
+            "INSERT INTO utilizadores (numero, numero_vigilante, nome, perfil, password_hash, mudar_password, ativo) VALUES (?,?,?,?,?,1,?)",
+            (dados.numero, dados.numero_vigilante, dados.nome, dados.perfil, db.hash_password(dados.password), 1 if dados.ativo else 0))
     return {"ok": True, "id": cur.lastrowid}
+
+
+def _verificar_identificadores(conn, dados: UtilizadorIn, uid: int = 0) -> None:
+    """O utilizador e o n.º de vigilante servem ambos para entrar: não podem repetir-se entre contas."""
+    for valor, rotulo in ((dados.numero, "utilizador"), (dados.numero_vigilante, "número de vigilante")):
+        if valor and conn.execute("SELECT 1 FROM utilizadores WHERE id <> ? AND apagado = 0 AND (numero = ?2 COLLATE NOCASE "
+                                  "OR numero_vigilante = ?2 COLLATE NOCASE)", (uid, valor)).fetchone():
+            raise HTTPException(status_code=409, detail=f"O {rotulo} «{valor}» já está a ser usado por outra conta.")
 
 
 def _admins_ativos(conn, excluir: int) -> int:
@@ -462,12 +474,13 @@ def editar_utilizador(uid: int, dados: UtilizadorIn, admin: dict = Depends(exigi
             raise HTTPException(status_code=404, detail="Utilizador não encontrado.")
         if conn.execute("SELECT 1 FROM utilizadores WHERE numero = ? COLLATE NOCASE AND id <> ?",
                         (dados.numero, uid)).fetchone():
-            raise HTTPException(status_code=409, detail=f"Já existe um utilizador com o número {dados.numero}.")
+            raise HTTPException(status_code=409, detail=f"O utilizador «{dados.numero}» já existe.")
+        _verificar_identificadores(conn, dados, uid)
         perde_admin = atual["perfil"] == "admin" and (dados.perfil != "admin" or not dados.ativo)
         if perde_admin and _admins_ativos(conn, uid) == 0:
             raise HTTPException(status_code=409, detail="Tem de existir pelo menos uma conta de administração ativa.")
-        conn.execute("UPDATE utilizadores SET numero=?, nome=?, perfil=?, ativo=? WHERE id=?",
-                     (dados.numero, dados.nome, dados.perfil, 1 if dados.ativo else 0, uid))
+        conn.execute("UPDATE utilizadores SET numero=?, numero_vigilante=?, nome=?, perfil=?, ativo=? WHERE id=?",
+                     (dados.numero, dados.numero_vigilante, dados.nome, dados.perfil, 1 if dados.ativo else 0, uid))
         if dados.perfil == "admin":  # a administração não faz turnos
             conn.execute("UPDATE turnos SET fim = ?, fechado_por = ?, notas_fim = COALESCE(notas_fim, "
                          "'Fechado: a conta passou a ser de administração.') WHERE utilizador_id = ? AND fim IS NULL",
