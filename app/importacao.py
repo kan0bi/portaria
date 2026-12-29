@@ -54,6 +54,18 @@ def _norm(t: str) -> str:
     return re.sub(r"\s+", " ", t.replace("_", " "))
 
 
+def _compacto(t: str) -> str:
+    """Título de coluna só com letras e algarismos: "Sala / Departamento:" -> "saladepartamento"."""
+    return re.sub(r"[^a-z0-9]", "", _norm(t))
+
+
+# palavras que, contidas num título, identificam a coluna (por ordem de prioridade)
+PALAVRAS = {"funcionarios": [("depart", "departamento"), ("sala", "departamento"), ("seccao", "departamento"),
+                             ("setor", "departamento"), ("sector", "departamento"), ("servico", "departamento"),
+                             ("empresa", "empresa"), ("entidade", "empresa"), ("nome", "nome"),
+                             ("numero", "numero"), ("estado", "ativo"), ("nota", "notas"), ("obs", "notas")]}
+
+
 def _separador(texto: str) -> str:
     amostra = "\n".join(texto.splitlines()[:20])
     try:
@@ -83,9 +95,18 @@ def analisar(tipo: str, conteudo: str) -> dict:
     if len(leitor) > MAX_LINHAS + 1:
         raise ValueError(f"O ficheiro tem mais de {MAX_LINHAS} linhas.")
 
-    sinonimos = {s: campo for campo, lista in COLUNAS[tipo].items() for s in lista}
-    cabecalho = [_norm(c) for c in leitor[0]]
+    sinonimos = {_compacto(s): campo for campo, lista in COLUNAS[tipo].items() for s in lista}
+    cabecalho = [_compacto(c) for c in leitor[0]]
     mapa = {i: sinonimos[c] for i, c in enumerate(cabecalho) if c in sinonimos}
+    # títulos que não coincidem exatamente ("Sala / Departamento:", "Departamentos", "Sala de trabalho"…)
+    for i, c in enumerate(cabecalho):
+        if i in mapa or not c:
+            continue
+        for palavra, campo in PALAVRAS.get(tipo, ()):
+            if palavra in c and campo not in mapa.values():
+                mapa[i] = campo
+                break
+    ignoradas = [leitor[0][i].strip() for i in range(len(leitor[0])) if i not in mapa and leitor[0][i].strip()]
     tem_cabecalho = OBRIGATORIA[tipo] in mapa.values()
     if not tem_cabecalho:
         if len(set(mapa.values())) >= 1:
@@ -138,7 +159,7 @@ def analisar(tipo: str, conteudo: str) -> dict:
         vistos.add(identificador)
         registos.append(reg)
     return {"registos": registos, "erros": erros, "com_cabecalho": tem_cabecalho,
-            "colunas": sorted(set(mapa.values()))}
+            "colunas": sorted(set(mapa.values())), "colunas_ignoradas": ignoradas if tem_cabecalho else []}
 
 
 def importar(tipo: str, conteudo: str, atualizar: bool, simular: bool, edificio_id: int | None = None) -> dict:
@@ -207,4 +228,4 @@ def importar(tipo: str, conteudo: str, atualizar: bool, simular: bool, edificio_
     exemplos = r["registos"][:8]
     return {"novas": len(novas), "atualizadas": len(atualizadas), "ignoradas": len(ignoradas),
             "edificios_novos": sorted(set(edificios_novos)), "erros": r["erros"],
-            "com_cabecalho": r["com_cabecalho"], "colunas": r["colunas"], "exemplos": exemplos, "simulacao": simular}
+            "com_cabecalho": r["com_cabecalho"], "colunas": r["colunas"], "colunas_ignoradas": r["colunas_ignoradas"], "exemplos": exemplos, "simulacao": simular}

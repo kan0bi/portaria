@@ -1764,6 +1764,7 @@ async function importarCSV(tipo, ficheiro) {
     </div>
     ${r.edificios_novos && r.edificios_novos.length ? `<p class="aviso">Edifícios novos a criar: <b>${r.edificios_novos.map(esc).join(", ")}</b>. Recebem uma cor automática, que pode mudar depois.</p>` : ""}
     ${r.ignoradas ? `<p class="subtil">${r.ignoradas} já existem e não serão alteradas (a opção "Atualizar" está desligada).</p>` : ""}
+    ${r.colunas_ignoradas && r.colunas_ignoradas.length ? `<p class="aviso">Colunas não reconhecidas, que não serão importadas: <b>${r.colunas_ignoradas.map(esc).join(", ")}</b>.</p>` : ""}
     ${r.com_cabecalho ? "" : `<p class="aviso">O ficheiro não tem cabeçalho. As colunas foram lidas pela ordem: ${tipo === "viaturas" ? "matrícula, modelo, km, estado, notas" : tipo === "funcionarios" ? "nome, departamento, n.º, empresa, estado, notas" : "código, sala, descrição, estado"}.</p>`}
     ${r.erros.length ? `<details ${r.erros.length < 8 ? "open" : ""} style="margin:.8rem 0"><summary><b>Linhas que não serão importadas</b></summary>
       <ul style="margin:.4rem 0; padding-left:1.2rem">${r.erros.slice(0, 50).map(e => `<li>Linha ${e.linha}: ${esc(e.erro)}</li>`).join("")}${r.erros.length > 50 ? `<li>… e mais ${r.erros.length - 50}</li>` : ""}</ul></details>` : ""}
