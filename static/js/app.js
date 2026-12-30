@@ -295,6 +295,7 @@ function entrarNaApp() {
   carregarPainel();
   correio.contagem = null;
   verificarCorreio();
+  verificarNotas();
   carregarEdificios();
   if (ehAdmin()) api("GET", "/api/definicoes").then(c => {
     estado.destinatariosPadrao = c.email_destinatarios || "";
@@ -334,7 +335,7 @@ function atualizarRelogio() {
 }
 
 /* =============================================================== navegação */
-const TITULOS = { painel: "Painel", chaves: "Chaves", email: "E-mail", historico: "Histórico", relatorios: "Relatórios e e-mail", admin: "Administração" };
+const TITULOS = { painel: "Painel", chaves: "Chaves", email: "E-mail", notas: "Notas", historico: "Histórico", relatorios: "Relatórios e e-mail", admin: "Administração" };
 function mudarVista(nome) {
   if (["admin", "relatorios"].includes(nome) && !ehAdmin()) nome = "painel";
   $$("#navegacao button").forEach(b => b.classList.toggle("ativo", b.dataset.vista === nome));
@@ -343,6 +344,7 @@ function mudarVista(nome) {
   if (nome === "historico") carregarHistorico();
   if (nome === "chaves") carregarChaves();
   if (nome === "email") carregarEmails();
+  if (nome === "notas") carregarNotas(true);
   if (nome === "relatorios") { carregarModelosVigilante(); atualizarPrevisualizacao(); }
   if (nome === "admin") mudarSubAdmin($("#subAdmin .ativo").dataset.sub);
   history.replaceState(null, "", `#${nome}`);
@@ -1206,7 +1208,7 @@ function filtrosExportacao() {
 function mudarSubAdmin(nome) {
   $$("#subAdmin button").forEach(b => b.classList.toggle("ativo", b.dataset.sub === nome));
   $$("#vista-admin .sub-vista").forEach(s => s.classList.toggle("ativa", s.id === `sub-${nome}`));
-  ({ utilizadores: carregarUtilizadores, turnos: carregarTurnos, envios: carregarEnvios, smtp: () => { carregarDefinicoes(); carregarImap(); }, frota: carregarViaturas, funcionarios: carregarFuncionariosAdmin, chaves: carregarChavesAdmin, impressoras: carregarImpressoras })[nome]();
+  ({ utilizadores: carregarUtilizadores, turnos: carregarTurnos, envios: carregarEnvios, smtp: () => { carregarDefinicoes(); carregarImap(); }, frota: carregarViaturas, funcionarios: carregarFuncionariosAdmin, notas: carregarCfgNotas, chaves: carregarChavesAdmin, impressoras: carregarImpressoras })[nome]();
 }
 
 async function carregarUtilizadores() {
@@ -1572,6 +1574,93 @@ function tocarAviso() {
       osc.connect(g).connect(ctx.destination); osc.start(ctx.currentTime + t); osc.stop(ctx.currentTime + t + 0.4);
     });
   } catch (e) { /* sem som disponível */ }
+}
+
+/* =============================================================== notas */
+const TIPOS_NOTA = { incidente: "Incidente", avaria: "Avaria", informacao: "Informação", outro: "Outro" };
+const notas = { lista: [], filtro: "", q: "", envio: "imediato", temDest: false };
+const chaveVistas = () => `portaria_notas_vistas_${estado.eu ? estado.eu.id : 0}`;
+function notaNova(n) {
+  const visto = localStorage.getItem(chaveVistas()) || "";
+  return n.criado_por !== (estado.eu && estado.eu.id) && n.criado_em > visto;
+}
+async function verificarNotas() {
+  if (!estado.eu || $("#app").classList.contains("hidden")) return;
+  let r; try { r = await api("GET", "/api/notas?limite=50"); } catch (e) { return; }
+  if ($("#vista-notas").classList.contains("ativa")) { notas.lista = r.itens; desenharNotas(); return marcarNotasVistas(); }
+  const n = r.itens.filter(notaNova).length;
+  $("#badgeNotas").textContent = n; $("#badgeNotas").classList.toggle("hidden", !n);
+}
+function marcarNotasVistas() {
+  const ultima = notas.lista.reduce((m, n) => (n.criado_em > m ? n.criado_em : m), "");
+  if (ultima) setTimeout(() => localStorage.setItem(chaveVistas(), ultima), 4000);   // o destaque "Nova" fica alguns segundos
+  $("#badgeNotas").classList.add("hidden");
+}
+async function carregarNotas(ao_abrir) {
+  try {
+    const r = await api("GET", `/api/notas?limite=300${notas.q ? `&q=${encodeURIComponent(notas.q)}` : ""}`);
+    Object.assign(notas, { lista: r.itens, envio: r.envio, temDest: r.tem_destinatarios });
+  } catch (e) { toast(e.message, "erro"); return; }
+  const aviso = !notas.temDest || notas.envio === "desligado" ? "Fica visível para todos os vigilantes."
+    : notas.envio === "imediato" ? "Fica visível para todos os vigilantes e segue logo por e-mail para a administração."
+    : "Fica visível para todos os vigilantes e segue por e-mail para a administração no fim do turno.";
+  $("#notaAvisoEnvio").textContent = aviso;
+  $(".nota-urgente small").textContent = notas.temDest && notas.envio !== "desligado" ? "a administração recebe logo o e-mail" : "fica destacada a vermelho";
+  const locais = new Set([...(estado.edificios || []).map(e => e.nome), ...notas.lista.map(n => n.local).filter(Boolean)]);
+  $("#dl-locais-nota").innerHTML = [...locais].map(l => `<option value="${esc(l)}">`).join("");
+  desenharNotas();
+  if (ao_abrir) marcarNotasVistas();
+}
+function estadoEmailNota(n) {
+  if (n.email_estado === "enviada") return `<span class="email-ok" title="${esc(n.email_para || "")}">✉ Enviada por e-mail às ${esc(fmtHora(n.email_em))}</span>`;
+  if (n.email_estado === "a_enviar") return `<span>✉ A enviar…</span>`;
+  if (n.email_estado === "erro") return `<span class="email-erro" title="${esc(n.email_erro || "")}">✉ Não foi possível enviar</span>`;
+  if (n.email_estado === "pendente") return `<span>✉ ${notas.envio === "fim_turno" ? "Segue no fim do turno" : "Por enviar"}</span>`;
+  return "";
+}
+function desenharNotas() {
+  const f = notas.filtro;
+  const lista = notas.lista.filter(n => !f || (f === "urgente" ? n.urgente : n.tipo === f));
+  if (!lista.length) {
+    $("#listaNotas").innerHTML = `<div class="bloco vazio">${notas.lista.length ? "Não há notas com este filtro." : "Ainda não há notas. Use o formulário para deixar a primeira."}</div>`;
+    return;
+  }
+  let dia = "", html = "";
+  const hoje = isoData(new Date()), ontem = isoData(new Date(Date.now() - 864e5));
+  for (const n of lista) {
+    const d = n.criado_em.slice(0, 10);
+    if (d !== dia) {
+      dia = d;
+      const dt = paraDate(n.criado_em);
+      html += `<div class="dia-notas">${d === hoje ? "Hoje" : d === ontem ? "Ontem" : dt.toLocaleDateString("pt-PT", { weekday: "long", day: "numeric", month: "long" })}</div>`;
+    }
+    html += `<article class="nota t-${esc(n.tipo)}${n.urgente ? " urgente" : ""}">
+      <div class="nota-topo">
+        <span class="nota-tipo">${esc(TIPOS_NOTA[n.tipo] || n.tipo)}</span>
+        ${n.urgente ? '<span class="nota-urg">URGENTE</span>' : ""}
+        ${notaNova(n) ? '<span class="nota-nova">Nova</span>' : ""}
+        ${n.local ? `<span class="nota-local">${esc(n.local)}</span>` : ""}
+        <span class="nota-hora">${esc(hm(paraDate(n.criado_em)))}</span>
+      </div>
+      <p class="nota-texto">${esc(n.texto)}</p>
+      <div class="nota-rodape">
+        <span>${esc(n.autor || "—")}${n.autor_numero ? ` · n.º ${esc(n.autor_numero)}` : ""}</span>
+        ${estadoEmailNota(n)}
+        ${ehAdmin() ? `<span class="acoes">
+          <button class="btn peq" data-nota-enviar="${n.id}">${n.email_estado === "enviada" ? "Reenviar" : "Enviar agora"}</button>
+          <button class="btn peq perigo" data-nota-apagar="${n.id}">Apagar</button></span>` : ""}
+      </div>
+    </article>`;
+  }
+  $("#listaNotas").innerHTML = html;
+}
+async function carregarCfgNotas() {
+  try {
+    const c = await api("GET", "/api/notas/config"), f = $("#formCfgNotas");
+    f.destinatarios.value = c.destinatarios || "";
+    f.querySelector(`[name=envio][value="${c.envio}"]`).checked = true;
+    f.urgentes_logo.checked = !!c.urgentes_logo;
+  } catch (e) { toast(e.message, "erro"); }
 }
 
 async function verificarCorreio() {
@@ -1963,6 +2052,50 @@ function ligarEventos() {
     const b = ev.target.closest("[data-abrir-pdf]");
     if (b) abrirPdf(b.dataset.abrirPdf, b.dataset.pdfNome);
   });
+
+  // notas
+  $("#formNota").onsubmit = async ev => {
+    ev.preventDefault();
+    const f = ev.target, botao = f.querySelector("[type=submit]");
+    const corpo = { tipo: f.tipo.value, urgente: f.urgente.checked, local: f.local.value.trim() || null, texto: f.texto.value.trim() };
+    if (corpo.texto.length < 3) { toast("Escreva o que aconteceu.", "erro"); f.texto.focus(); return; }
+    botao.disabled = true;
+    try {
+      const n = await api("POST", "/api/notas", corpo);
+      toast(n.email_estado === "a_enviar" ? "Nota guardada e enviada à administração." : "Nota guardada.", "ok");
+      f.reset(); f.querySelector("[name=tipo][value=informacao]").checked = true;
+      await carregarNotas();
+      if (n.email_estado === "a_enviar") setTimeout(() => carregarNotas(), 4000);
+    } catch (e) { toast(e.message, "erro"); }
+    finally { botao.disabled = false; }
+  };
+  $("#segNotas").addEventListener("click", ev => {
+    const b = ev.target.closest("button"); if (!b) return;
+    $$("#segNotas button").forEach(x => x.classList.toggle("ativo", x === b));
+    notas.filtro = b.dataset.fn; desenharNotas();
+  });
+  let tPesqNotas;
+  $("#pesqNotas").addEventListener("input", ev => { clearTimeout(tPesqNotas); tPesqNotas = setTimeout(() => { notas.q = ev.target.value.trim(); carregarNotas(); }, 300); });
+  $("#listaNotas").addEventListener("click", async ev => {
+    const env = ev.target.closest("[data-nota-enviar]"), apg = ev.target.closest("[data-nota-apagar]");
+    if (env) {
+      env.disabled = true;
+      try { const r = await api("POST", `/api/notas/${env.dataset.notaEnviar}/enviar`); toast(`Nota enviada para ${r.destinatarios.join(", ")}.`, "ok"); }
+      catch (e) { toast(e.message, "erro"); }
+      carregarNotas();
+    } else if (apg) {
+      if (!confirm("Apagar esta nota? Deixa de estar visível para os vigilantes.")) return;
+      try { await api("DELETE", `/api/notas/${apg.dataset.notaApagar}`); toast("Nota apagada.", "ok"); carregarNotas(); } catch (e) { toast(e.message, "erro"); }
+    }
+  });
+  $("#formCfgNotas").onsubmit = async ev => {
+    ev.preventDefault();
+    const f = ev.target;
+    try {
+      await api("PUT", "/api/notas/config", { destinatarios: f.destinatarios.value, envio: f.envio.value, urgentes_logo: f.urgentes_logo.checked });
+      toast("Envio das notas guardado.", "ok"); carregarCfgNotas();
+    } catch (e) { toast(e.message, "erro"); }
+  };
   $("#janelaMapa").addEventListener("mousedown", ev => { if (ev.target.id === "janelaMapa") minimizarMapa(); });
   $("#modal").addEventListener("mousedown", ev => { if (ev.target.id === "modal") fecharModal(); });
   document.addEventListener("keydown", ev => {
@@ -2193,4 +2326,5 @@ document.addEventListener("DOMContentLoaded", async () => {
   setInterval(() => { if (!document.hidden && estado.eu && !$("#app").classList.contains("hidden")) carregarPainel(); }, 15000);
   setInterval(() => { if (estado.eu) carregarSugestoes(); }, 5 * 60000);
   setInterval(verificarCorreio, 15000);
+  setInterval(verificarNotas, 30000);
 });

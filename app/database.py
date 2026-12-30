@@ -324,6 +324,24 @@ def _migrar(conn) -> None:
         conn.execute("ALTER TABLE edificios ADD COLUMN descricao TEXT")
     if "apagado" not in {r["name"] for r in conn.execute("PRAGMA table_info(utilizadores)")}:
         conn.execute("ALTER TABLE utilizadores ADD COLUMN apagado INTEGER NOT NULL DEFAULT 0")
+    conn.executescript("""
+    CREATE TABLE IF NOT EXISTS notas (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tipo TEXT NOT NULL DEFAULT 'informacao',
+        urgente INTEGER NOT NULL DEFAULT 0,
+        local TEXT,
+        texto TEXT NOT NULL,
+        criado_por INTEGER REFERENCES utilizadores(id),
+        turno_id INTEGER REFERENCES turnos(id),
+        criado_em TEXT NOT NULL,
+        email_estado TEXT NOT NULL DEFAULT 'pendente',
+        email_em TEXT,
+        email_para TEXT,
+        email_erro TEXT
+    );
+    CREATE INDEX IF NOT EXISTS idx_notas_data ON notas(criado_em);
+    CREATE INDEX IF NOT EXISTS idx_notas_turno ON notas(turno_id);
+    """)
     if "numero_vigilante" not in {r["name"] for r in conn.execute("PRAGMA table_info(utilizadores)")}:
         conn.execute("ALTER TABLE utilizadores ADD COLUMN numero_vigilante TEXT")
     conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_util_num_vig ON utilizadores(numero_vigilante COLLATE NOCASE) "

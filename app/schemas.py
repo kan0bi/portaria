@@ -157,6 +157,28 @@ class MudarPassword(BaseModel):
     nova: str = Field(min_length=6, max_length=200)
 
 
+TIPOS_NOTA = {"incidente": "Incidente", "avaria": "Avaria", "informacao": "Informação", "outro": "Outro"}
+
+
+class NotaIn(BaseModel):
+    tipo: Literal["incidente", "avaria", "informacao", "outro"] = "informacao"
+    urgente: bool = False
+    local: Optional[str] = Field(default=None, max_length=120)
+    texto: str = Field(min_length=3, max_length=4000)
+
+    @field_validator("local", "texto", mode="before")
+    @classmethod
+    def limpar(cls, v):
+        v = v.strip() if isinstance(v, str) else v
+        return v or None
+
+
+class NotasConfig(BaseModel):
+    destinatarios: str = Field(default="", max_length=1000)
+    envio: Literal["imediato", "fim_turno", "desligado"] = "imediato"
+    urgentes_logo: bool = True
+
+
 class UtilizadorIn(BaseModel):
     numero: str = Field(min_length=1, max_length=40)
     nome: str = Field(min_length=2, max_length=120)

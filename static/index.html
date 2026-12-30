@@ -92,6 +92,7 @@
       <button data-vista="painel" class="ativo"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></svg>Painel</button>
       <button data-vista="chaves"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M16 7l3 3M14 9l2 2"/></svg>Chaves</button>
       <button data-vista="email"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 13l3-8h12l3 8v6H3z"/><path d="M3 13h5l1.5 2.5h5L16 13h5"/></svg>E-mail<span class="nav-badge hidden" id="badgeEmail"></span></button>
+      <button data-vista="notas"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M5 3h10l4 4v14H5z"/><path d="M15 3v4h4M8.5 12h7M8.5 16h5"/></svg>Notas<span class="nav-badge hidden" id="badgeNotas"></span></button>
       <button data-vista="historico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h12l4 4v12H4z M8 10h8 M8 14h8 M8 18h5"/></svg>Histórico</button>
       <button data-vista="relatorios" class="so-admin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18v12H3z M3 6l9 7 9-7"/></svg>Relatórios e e-mail</button>
       <button data-vista="admin" class="so-admin"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>Administração</button>
@@ -184,6 +185,37 @@
     </section>
 
     <!-- ======================================================== HISTÓRICO -->
+    <section class="vista" id="vista-notas">
+      <div class="notas-grelha">
+        <form class="bloco nota-form" id="formNota" autocomplete="off">
+          <h2>Nova nota</h2>
+          <p class="subtil" id="notaAvisoEnvio">Fica visível para todos os vigilantes.</p>
+          <div class="campo"><span>Tipo</span>
+            <div class="tipos-nota" role="radiogroup">
+              <label class="tn tn-incidente"><input type="radio" name="tipo" value="incidente"><span>Incidente</span></label>
+              <label class="tn tn-avaria"><input type="radio" name="tipo" value="avaria"><span>Avaria</span></label>
+              <label class="tn tn-informacao"><input type="radio" name="tipo" value="informacao" checked><span>Informação</span></label>
+              <label class="tn tn-outro"><input type="radio" name="tipo" value="outro"><span>Outro</span></label>
+            </div>
+          </div>
+          <label class="campo">Local <small>(opcional)</small><input type="text" name="local" maxlength="120" list="dl-locais-nota" placeholder="Ex.: Portão 2, Edifício 7, Parque Externo"></label>
+          <label class="campo">O que aconteceu <span class="req">*</span><textarea name="texto" rows="7" maxlength="4000" required placeholder="Descreva o que aconteceu, a hora, quem esteve envolvido e o que foi feito."></textarea></label>
+          <label class="check nota-urgente"><input type="checkbox" name="urgente"> <span><b>Urgente</b> <small>a administração recebe logo o e-mail</small></span></label>
+          <button class="btn primario largo" type="submit">Guardar nota</button>
+        </form>
+        <div class="notas-livro">
+          <div class="notas-filtros">
+            <div class="segmentos" id="segNotas">
+              <button data-fn="" class="ativo">Todas</button><button data-fn="incidente">Incidentes</button><button data-fn="avaria">Avarias</button><button data-fn="informacao">Informações</button><button data-fn="urgente">Urgentes</button>
+            </div>
+            <input type="search" id="pesqNotas" placeholder="Procurar nas notas">
+          </div>
+          <div id="listaNotas" class="lista-notas"></div>
+        </div>
+      </div>
+      <datalist id="dl-locais-nota"></datalist>
+    </section>
+
     <section class="vista" id="vista-historico">
       <form class="bloco filtros" id="formHistorico" autocomplete="off">
         <label class="campo pesq-global">Pesquisa global <input type="search" name="q" placeholder="Nome, empresa, matrícula, observações"></label>
@@ -320,6 +352,7 @@
         <button data-sub="smtp">Servidor de e-mail</button>
         <button data-sub="frota">Frota</button>
         <button data-sub="funcionarios">Funcionários</button>
+        <button data-sub="notas">Notas</button>
         <button data-sub="chaves">Chaves</button>
         <button data-sub="impressoras">Impressoras</button>
       </div>
@@ -448,6 +481,31 @@
             </div></div>
         </div>
       </div>
+      <div class="sub-vista" id="sub-notas">
+        <div class="duas-colunas">
+          <form class="bloco" id="formCfgNotas" autocomplete="off">
+            <h2>Envio das notas por e-mail</h2>
+            <p class="subtil">As notas que os vigilantes escrevem em Notas são enviadas para estes endereços.</p>
+            <label class="campo">Enviar para <small>separe os endereços com ; ou ,</small>
+              <textarea name="destinatarios" rows="3" placeholder="seguranca@gruponovaimagem.pt; direcao@gruponovaimagem.pt"></textarea></label>
+            <fieldset class="opcoes-envio">
+              <legend>Quando enviar</legend>
+              <label class="radio"><input type="radio" name="envio" value="imediato"> <span><b>Logo que a nota é guardada</b><small>Um e-mail por nota.</small></span></label>
+              <label class="radio"><input type="radio" name="envio" value="fim_turno"> <span><b>No fim do turno</b><small>Um só e-mail com todas as notas do turno, quando o vigilante termina o turno.</small></span></label>
+              <label class="radio"><input type="radio" name="envio" value="desligado"> <span><b>Não enviar</b><small>As notas ficam só na aplicação.</small></span></label>
+            </fieldset>
+            <label class="check"><input type="checkbox" name="urgentes_logo"> <span>As notas <b>urgentes</b> são enviadas logo, mesmo com o envio no fim do turno</span></label>
+            <div style="margin-top:1.1rem"><button class="btn primario" type="submit">Guardar</button></div>
+          </form>
+          <div class="bloco" style="margin-top:0">
+            <h2>Como funciona</h2>
+            <p class="subtil">Os vigilantes escrevem as notas no separador <b>Notas</b>, durante o turno. Todas as notas ficam visíveis para todos os vigilantes e para a administração.</p>
+            <p class="subtil">Em cada nota aparece se já seguiu por e-mail. A administração pode reenviar ou apagar uma nota a partir do separador Notas.</p>
+            <p class="subtil">O e-mail usa o servidor configurado em <b>Servidor de e-mail</b>.</p>
+          </div>
+        </div>
+      </div>
+
       <div class="sub-vista" id="sub-funcionarios">
           <div class="func-topo"><div class="bloco">
             <h2 id="tituloFormFunc">Adicionar funcionário</h2>

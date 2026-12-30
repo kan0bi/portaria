@@ -571,6 +571,52 @@ td.hora-alterada .marca-alterada { white-space: normal; }
 .mapa-minimizado button:hover, .mapa-minimizado button:focus-visible { background: rgba(255,255,255,.12); }
 .mapa-minimizado svg { width: 20px; height: 20px; }
 
+/* notas dos vigilantes */
+.notas-grelha { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); gap: 1.2rem; align-items: start; }
+.nota-form { position: sticky; top: 1rem; display: grid; gap: .9rem; }
+.nota-form h2, .nota-form > p { margin: 0; }
+.nota-form .campo > span { display: block; font-weight: 600; font-size: .9rem; margin-bottom: .35rem; }
+.nota-form textarea { resize: vertical; min-height: 9rem; }
+.tipos-nota { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem; }
+.tn { position: relative; cursor: pointer; }
+.tn input { position: absolute; opacity: 0; pointer-events: none; }
+.tn span { display: flex; align-items: center; gap: .5rem; padding: .55rem .7rem; border: 1px solid var(--linha); border-radius: var(--r-peq); font-weight: 600; background: var(--superficie); }
+.tn span::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--c); flex-shrink: 0; }
+.tn input:checked + span { border-color: var(--c); box-shadow: inset 0 0 0 1px var(--c); background: color-mix(in srgb, var(--c) 9%, white); }
+.tn input:focus-visible + span { outline: 2px solid var(--sinal); outline-offset: 2px; }
+.tn-incidente, .nota.t-incidente { --c: #b3261e; }
+.tn-avaria, .nota.t-avaria { --c: #b8742a; }
+.tn-informacao, .nota.t-informacao { --c: var(--guarita-clara); }
+.tn-outro, .nota.t-outro { --c: #6b7a80; }
+.nota-urgente { padding: .6rem .7rem; border: 1px dashed var(--linha); border-radius: var(--r-peq); }
+.nota-urgente:has(input:checked) { border: 1px solid var(--perigo); background: var(--perigo-fundo); color: var(--perigo); }
+.nota-urgente small { display: block; color: var(--tinta-3); font-weight: 400; }
+.notas-filtros { display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; margin-bottom: 1rem; }
+.notas-filtros input[type=search] { flex: 1; min-width: 180px; }
+.lista-notas { display: grid; gap: .7rem; }
+.dia-notas { font-family: var(--f-sinal); font-weight: 600; font-size: 1.05rem; color: var(--tinta-2); margin: .6rem 0 -.1rem; }
+.nota { background: var(--superficie); border: 1px solid var(--linha); border-left: 5px solid var(--c); border-radius: var(--r-peq); padding: .8rem 1rem; }
+.nota.urgente { border-color: var(--perigo); border-left-color: var(--perigo); box-shadow: 0 0 0 1px var(--perigo) inset; }
+.nota-topo { display: flex; align-items: baseline; gap: .6rem; flex-wrap: wrap; }
+.nota-tipo { font-weight: 700; color: var(--c); }
+.nota-urg { background: var(--perigo); color: #fff; font-size: .72rem; font-weight: 700; padding: .05rem .4rem; border-radius: 3px; letter-spacing: .03em; }
+.nota-nova { background: var(--sinal); color: var(--tinta); font-size: .72rem; font-weight: 700; padding: .05rem .4rem; border-radius: 3px; }
+.nota-local { color: var(--tinta-2); font-weight: 500; }
+.nota-hora { margin-left: auto; font-family: var(--f-sinal); font-size: 1.15rem; font-weight: 600; }
+.nota-texto { margin: .45rem 0 .55rem; white-space: pre-wrap; line-height: 1.45; }
+.nota-rodape { display: flex; gap: .8rem; align-items: center; flex-wrap: wrap; font-size: .85rem; color: var(--tinta-3); }
+.nota-rodape .email-ok { color: var(--presenca); }
+.nota-rodape .email-erro { color: var(--perigo); }
+.nota-rodape .acoes { margin-left: auto; display: flex; gap: .4rem; }
+.lista-notas .vazio { color: var(--tinta-3); text-align: center; padding: 2rem; }
+.opcoes-envio { border: 0; padding: 0; margin: 1rem 0; display: grid; gap: .5rem; }
+.opcoes-envio legend { font-weight: 600; font-size: .9rem; margin-bottom: .4rem; }
+.opcoes-envio .radio { display: flex; gap: .6rem; align-items: flex-start; padding: .6rem .7rem; border: 1px solid var(--linha); border-radius: var(--r-peq); cursor: pointer; }
+.opcoes-envio .radio:has(input:checked) { border-color: var(--guarita); background: #eef4f5; }
+.opcoes-envio .radio small { display: block; color: var(--tinta-3); }
+.opcoes-envio .radio input { margin-top: .25rem; }
+@media (max-width: 1000px) { .notas-grelha { grid-template-columns: 1fr; } .nota-form { position: static; } }
+
 /* anexo PDF aberto na aplicação (usa a mesma janela do mapa) */
 .jp-caixa h2 { font-size: 1.2rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .jp-caixa .jm-botoes { align-items: center; flex-shrink: 0; }

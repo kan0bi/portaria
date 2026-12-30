@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from datetime import date, datetime, timedelta
 from typing import Optional
 
-from fastapi import Cookie, Depends, FastAPI, HTTPException, Query, Request, Response
+from fastapi import BackgroundTasks, Cookie, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -16,7 +16,7 @@ from .auth import exigir_admin, exigir_turno, utilizador_atual, utilizador_ativo
 from .consultas import SELECT_REGISTO, descrever_filtros, linha_resumo, procurar
 from .email_service import ErroEmail, enviar, separar_destinatarios
 from .relatorios import gerar_csv, gerar_html_email, gerar_pdf
-from .schemas import (FuncionarioIn, TIPOS_LABEL, BalaoMapaIn, ChaveIn, CorrecaoHora, Definicoes, EdificioIn, ImapIn, ImpressoraIn, PedidoImpressao, SequenciaChaves, Fecho, Filtros, Login, ModeloEnvioIn, MudarPassword,
+from .schemas import (FuncionarioIn, NotaIn, NotasConfig, TIPOS_NOTA, TIPOS_LABEL, BalaoMapaIn, ChaveIn, CorrecaoHora, Definicoes, EdificioIn, ImapIn, ImpressoraIn, PedidoImpressao, SequenciaChaves, Fecho, Filtros, Login, ModeloEnvioIn, MudarPassword,
                       NotasTurno, PedidoEmail, RegistoCriar, RegistoEditar, UtilizadorIn, ViaturaIn)
 
 STATIC_DIR = config.BASE_DIR / "static"
@@ -392,7 +392,13 @@ def _fechar_turno(turno_id: int, notas: Optional[str], quem: dict) -> dict:
         resumo = _resumo_turno(conn, turno)
         modelos = [dict(m) for m in conn.execute(
             "SELECT * FROM modelos_envio WHERE ativo = 1 AND ao_fechar_turno = 1").fetchall()]
+        notas_pendentes = [r[0] for r in conn.execute(
+            "SELECT id FROM notas WHERE turno_id = ? AND email_estado = 'pendente' ORDER BY id", (turno_id,))]
     envios = []
+    if notas_pendentes and _cfg_notas()["envio"] == "fim_turno":
+        r = _enviar_notas(notas_pendentes, f"Portaria · Notas do turno ({len(notas_pendentes)})")
+        if r is not None:
+            envios.append({"modelo": f"Notas do turno ({len(notas_pendentes)})", **r})
     for m in modelos:
         try:
             r = _enviar_modelo(m, turno, quem)
@@ -400,6 +406,147 @@ def _fechar_turno(turno_id: int, notas: Optional[str], quem: dict) -> dict:
         except (ErroEmail, HTTPException) as erro:
             envios.append({"modelo": m["nome"], "ok": False, "erro": getattr(erro, "detail", str(erro))})
     return {"turno": turno, "resumo": resumo, "envios": envios}
+
+
+# ------------------------------------------------------------------ notas dos vigilantes
+
+SELECT_NOTA = ("SELECT n.*, u.nome AS autor, COALESCE(NULLIF(u.numero_vigilante, ''), u.numero) AS autor_numero "
+               "FROM notas n LEFT JOIN utilizadores u ON u.id = n.criado_por ")
+
+
+def _cfg_notas() -> dict:
+    d = db.obter_definicoes()
+    return {"destinatarios": d.get("notas_destinatarios", ""),
+            "envio": d.get("notas_envio") or "imediato",
+            "urgentes_logo": (d.get("notas_urgentes_logo") or "1") == "1"}
+
+
+def _html_notas(notas: list[dict]) -> tuple[str, str]:
+    import html as h
+    e = h.escape
+    blocos, texto = [], []
+    for n in notas:
+        tipo = TIPOS_NOTA.get(n["tipo"], n["tipo"])
+        cab = f"{tipo}{' · URGENTE' if n['urgente'] else ''}"
+        quando = datetime.fromisoformat(n["criado_em"]).strftime("%d/%m/%Y %H:%M")
+        cor = "#b42318" if n["urgente"] else "#1e4a57"
+        blocos.append(
+            f'<div style="border-left:4px solid {cor};padding:8px 14px;margin:0 0 14px;background:#f6f8f9">'
+            f'<div style="font-weight:bold;color:{cor}">{e(cab)}</div>'
+            f'<div style="color:#555;font-size:13px">{e(quando)} · {e(n.get("autor") or "")} (n.º {e(n.get("autor_numero") or "")})'
+            f'{" · " + e(n["local"]) if n["local"] else ""}</div>'
+            f'<div style="margin-top:6px;white-space:pre-wrap">{e(n["texto"])}</div></div>')
+        local = " · " + n["local"] if n["local"] else ""
+        texto.append(f"{cab}\n{quando} · {n.get('autor')} (n.º {n.get('autor_numero')}){local}\n{n['texto']}\n")
+    corpo = ('<div style="font-family:Arial,sans-serif;font-size:14px;color:#222">'
+             f'<p>Notas deixadas pelos vigilantes na Portaria:</p>{"".join(blocos)}</div>')
+    return corpo, "\n".join(texto)
+
+
+def _enviar_notas(ids: list[int], assunto: str) -> Optional[dict]:
+    """Envia as notas indicadas por e-mail e regista o resultado em cada uma. None se não houver destinatários."""
+    cfg = _cfg_notas()
+    try:
+        para = separar_destinatarios(cfg["destinatarios"])
+    except ErroEmail as erro:
+        para, erro_dest = [], str(erro)
+    else:
+        erro_dest = None
+    if not para:
+        if erro_dest:
+            with db.ligacao() as conn:
+                conn.executemany("UPDATE notas SET email_estado = 'erro', email_erro = ? WHERE id = ?",
+                                 [(erro_dest, i) for i in ids])
+            return {"ok": False, "erro": erro_dest}
+        return None
+    with db.ligacao() as conn:
+        marcas = ",".join("?" * len(ids))
+        notas = [dict(r) for r in conn.execute(SELECT_NOTA + f"WHERE n.id IN ({marcas}) ORDER BY n.criado_em", ids)]
+    if not notas:
+        return None
+    corpo, texto = _html_notas(notas)
+    try:
+        enviar(db.obter_definicoes(), para, assunto, corpo, texto)
+        estado, erro_txt = "enviada", None
+    except ErroEmail as erro:
+        estado, erro_txt = "erro", str(erro)
+    with db.ligacao() as conn:
+        conn.executemany("UPDATE notas SET email_estado = ?, email_em = ?, email_para = ?, email_erro = ? WHERE id = ?",
+                         [(estado, db.agora(), ", ".join(para), erro_txt, n["id"]) for n in notas])
+    return {"ok": estado == "enviada", "destinatarios": para, **({"erro": erro_txt} if erro_txt else {})}
+
+
+def _assunto_nota(n: dict) -> str:
+    tipo = TIPOS_NOTA.get(n["tipo"], n["tipo"])
+    return f"{'[URGENTE] ' if n['urgente'] else ''}Portaria · {tipo}{': ' + n['local'] if n['local'] else ''}"
+
+
+@app.get("/api/notas")
+def listar_notas(limite: int = Query(default=100, ge=1, le=500), q: Optional[str] = None,
+                 u: dict = Depends(utilizador_ativo)):
+    where, params = "", []
+    if q and q.strip():
+        where = "WHERE n.texto LIKE ?1 OR n.local LIKE ?1 OR u.nome LIKE ?1 "
+        params = [f"%{q.strip()}%"]
+    with db.ligacao() as conn:
+        itens = [dict(r) for r in conn.execute(SELECT_NOTA + where + f"ORDER BY n.criado_em DESC LIMIT {limite}", params)]
+    return {"itens": itens, "envio": _cfg_notas()["envio"], "tem_destinatarios": bool(_cfg_notas()["destinatarios"].strip())}
+
+
+@app.post("/api/notas")
+def criar_nota(dados: NotaIn, tarefas: BackgroundTasks, u: dict = Depends(exigir_turno)):
+    cfg = _cfg_notas()
+    estado = "pendente" if cfg["destinatarios"].strip() and cfg["envio"] != "desligado" else "nao_enviar"
+    with db.ligacao() as conn:
+        cur = conn.execute("INSERT INTO notas (tipo, urgente, local, texto, criado_por, turno_id, criado_em, email_estado) "
+                           "VALUES (?,?,?,?,?,?,?,?)",
+                           (dados.tipo, 1 if dados.urgente else 0, dados.local, dados.texto, u["id"],
+                            (u.get("turno") or {}).get("id"), db.agora(), estado))
+        nota = dict(conn.execute(SELECT_NOTA + "WHERE n.id = ?", (cur.lastrowid,)).fetchone())
+    logo = cfg["envio"] == "imediato" or (cfg["envio"] == "fim_turno" and dados.urgente and cfg["urgentes_logo"]) \
+        or (cfg["envio"] == "fim_turno" and not u.get("turno"))
+    if estado == "pendente" and logo:
+        tarefas.add_task(_enviar_notas, [nota["id"]], _assunto_nota(nota))
+        nota["email_estado"] = "a_enviar"
+    return nota
+
+
+@app.delete("/api/notas/{nid}", dependencies=[Depends(exigir_admin)])
+def apagar_nota(nid: int):
+    with db.ligacao() as conn:
+        if not conn.execute("DELETE FROM notas WHERE id = ?", (nid,)).rowcount:
+            raise HTTPException(status_code=404, detail="Nota não encontrada.")
+    return {"ok": True}
+
+
+@app.post("/api/notas/{nid}/enviar", dependencies=[Depends(exigir_admin)])
+def reenviar_nota(nid: int):
+    with db.ligacao() as conn:
+        n = conn.execute(SELECT_NOTA + "WHERE n.id = ?", (nid,)).fetchone()
+    if not n:
+        raise HTTPException(status_code=404, detail="Nota não encontrada.")
+    r = _enviar_notas([nid], _assunto_nota(dict(n)))
+    if r is None:
+        raise HTTPException(status_code=409, detail="Defina primeiro os destinatários das notas (Administração › Notas).")
+    if not r["ok"]:
+        raise HTTPException(status_code=502, detail=r.get("erro") or "Não foi possível enviar.")
+    return r
+
+
+@app.get("/api/notas/config", dependencies=[Depends(exigir_admin)])
+def ler_cfg_notas():
+    return _cfg_notas()
+
+
+@app.put("/api/notas/config", dependencies=[Depends(exigir_admin)])
+def guardar_cfg_notas(dados: NotasConfig):
+    try:
+        para = separar_destinatarios(dados.destinatarios)
+    except ErroEmail as erro:
+        raise HTTPException(status_code=422, detail=str(erro))
+    db.guardar_definicoes({"notas_destinatarios": "; ".join(para), "notas_envio": dados.envio,
+                           "notas_urgentes_logo": "1" if dados.urgentes_logo else "0"})
+    return _cfg_notas()
 
 
 @app.post("/api/turnos/terminar")
